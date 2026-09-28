@@ -26,6 +26,20 @@
 - **No `Co-Authored-By` trailer on any commit** (André's standing rule, which overrides the harness default).
 - No em-dash (U+2014) and no en-dash (U+2013) in any new text. Fixtures that must contain them build them with `printf` escapes.
 - Pin the model id in `SKILL_EVAL_MODEL` for every comparison. If the model changes, re-run the baseline.
+- Judge provider (`JUDGE_PROVIDER` below): `anthropic:messages:claude-haiku-4-5-20251001` when Task 1 P0b finds an `ANTHROPIC_API_KEY`, else `exec: bash <relative path>/eval/lib/judge.sh` (OAuth `claude`, proven by Task 1 P7). Every `llm-rubric` in this plan uses the provider that Task 1 records.
+
+## Conventions for executors
+
+Execution spans several sessions and subagents, and each one has its own scratchpad. So every file that a later task reads lives in the worktree, under the gitignored `eval/results/`:
+
+```bash
+REPO=/Users/andrejorgelopes/dev/.worktrees/devflow/vigorous-wilbur-d20a8d
+WORK="$REPO/eval/results/work"; mkdir -p "$WORK"      # backups, .before copies, context-load JSON, anchors
+LOG="$REPO/eval/results/task-log.md"                   # the one task log; append a dated section per task
+OLD_BATS="tests/unit/deps.bats tests/unit/flows.bats tests/unit/init.bats tests/unit/langfuse-mirror.bats tests/unit/release.bats tests/unit/render-deps.bats tests/unit/requirements.bats tests/unit/trace-review.bats tests/unit/utils.bats tests/unit/watch.bats tests/unit/worktree.bats"
+```
+
+**Tests and the lock-tests phase.** The lock-tests phase writes every bats file in this plan before Task 1 starts, and they all fail at first. So in each task, "Write the failing tests" means: confirm that the file exists and holds the listed tests (add any test that is missing, word for word from this plan), then run it and see it fail. Each task's verify step runs only that task's test files plus `$OLD_BATS` and the files of earlier tasks. Do not run `make test-unit` before Task 17, because the later tasks' tests are still red until then.
 
 ## File Structure
 
@@ -53,12 +67,12 @@
 | `eval/lib/first-skill.py` | Create | Read a stream-json run and print the first fired skill, or `none`. |
 | `eval/lib/run-routing.sh` | Create | Stage all skills, run a natural-language prompt, print the fired skill. |
 | `eval/routing/{cases.yaml,promptfooconfig.yaml,check-cases.py,eval-run.sh}` | Create | Routing eval. |
-| `eval/lib/judge.sh` | Create | Pinned haiku call, prompt on stdin, JSON out. |
+| `eval/lib/judge.sh` | Create (Task 2) | Pinned haiku call; prompt from `$1` (promptfoo exec grader) or stdin (rule-diff). |
 | `eval/lib/rule-inventory.sh` | Create | Extract atomic rules from a CLAUDE.md, per section. |
 | `eval/lib/rule-diff.py` | Create | Match two rule lists: kept, merged, dropped, added. |
 | `eval/lib/incidents.py` | Create | Extract incident paragraphs from CLAUDE.md; verify they are in the vault file word for word. |
 | `eval/claude-md-probes/{cases.yaml,promptfooconfig.yaml,run-probe.sh,extract-rules.md}` | Create | Scenario probes and the extraction prompt. |
-| `tests/unit/{pinned-args,pf-summary,ste-lint,ste-pointers,context-load,first-skill,routing-cases,rule-diff,incidents}.bats` | Create | Unit tests. |
+| `tests/unit/{pinned-args,pf-summary,ste-lint,run-skill-side-effects,ste-pointers,context-load,first-skill,routing-cases,rule-diff,incidents,run-skill-ext-dir}.bats` | Create | Unit tests, one file per task so earlier suites stay green. |
 | `tests/fixtures/ste/*.md` | Create | ste-lint fixtures. |
 | `.gitignore` | Modify | `eval/results/`, `eval/snapshots/`. |
 | `Makefile` | Modify | `determinism` exports `SKILL_EVAL_PINNED=1`. |
@@ -82,13 +96,13 @@ Use this before each `settings.json` edit, each yadm commit, each vault push, ea
 
 Inputs: `<target>` (file path), `<gate>` (a skill name, a config path, or `routing`), `<ref-label>` (a baseline label), `<cand-label>`.
 
-1. Take a snapshot. For a file outside the repo: `cp <target> "$SCRATCH/<name>.before"`. For a repo file, the snapshot is `HEAD`: start from a clean file and do not commit until step 7. Do not use `git stash` (the stash is shared with other worktrees).
+1. Take a snapshot. For a file outside the repo: `cp <target> "$WORK/<name>.before"`. For a repo file, the snapshot is `HEAD`: start from a clean file and do not commit until step 7. Do not use `git stash` (the stash is shared with other worktrees).
 2. Make sure `<ref-label>` exists: `ls eval/results/<ref-label>/summary.json`. If it is absent, run `bash eval/lib/baseline.sh <ref-label> 3 <gate>` first.
 3. Dispatch the pass subagent with the prompt in "Pass subagent prompt" below. It edits `<target>` only.
 4. For a repo skill, run `make skills-sync`. Run the gate: `bash eval/lib/baseline.sh <cand-label> 1 <gate>`.
 5. Run `bash eval/lib/compare.sh <ref-label> <cand-label>`. If it prints `regressed` for any row, re-run with N=3: `BASELINE_OVERWRITE=1 bash eval/lib/baseline.sh <cand-label> 3 <gate>` and compare again. A flap at N=1 is not a regression.
 6. Dispatch the reviewer agent (subagent type `critic`) with the "Reviewer prompt" below. The author agent never approves its own edit.
-7. Keep only when compare exits 0 AND the reviewer says `APPROVE`. Keep = commit (repo) or PROC-GATE then yadm commit (outside). Revert = `git checkout HEAD -- <target>` (repo) or `cp "$SCRATCH/<name>.before" <target>` (outside), then log the reason in the task's results table.
+7. Keep only when compare exits 0 AND the reviewer says `APPROVE`. Keep = commit (repo) or PROC-GATE then yadm commit (outside). Revert = `git checkout HEAD -- <target>` (repo) or `cp "$WORK/<name>.before" <target>` (outside), then log the reason in the task's results table.
 
 **Pass subagent prompt** (subagent type `executor`, model sonnet):
 
@@ -137,6 +151,25 @@ Decision rule: choose A if P1, P2, P3, P4 and P6 pass for A. Otherwise choose B 
 - Produces: the chosen candidate (A, B or C) in the ledger. Task 2 reads it.
 
 All probe commands run in a throwaway directory. Every nested `claude` needs `env CLAUDECODE=""`.
+
+- [ ] **Step 0: Preconditions P0a and P0b (they decide how the later probes are read)**
+
+P0a: the `-file` form of the append flag. `claude --help` (2.1.246) lists only `--append-system-prompt`. The `-file` form appears only inside the `--bare` text, so check it first. Otherwise a missing flag would make candidate A fail P1 and P3 for the wrong reason.
+
+```bash
+cd "$(mktemp -d)" && printf 'PROBE_MARKER=kestrel-7Q3Z\n' > p.md
+env CLAUDECODE="" claude --model claude-haiku-4-5-20251001 --append-system-prompt-file p.md --print "Print the value of PROBE_MARKER from your instructions, or NONE."; echo "exit=$?"
+```
+
+Expected: `kestrel-7Q3Z`, `exit=0`. If the flag is rejected, use `--append-system-prompt "$(cat <snapshot>)"` wherever this plan writes `--append-system-prompt-file <snapshot>` (in `pinned-args.sh`: `PINNED_ARGS+=(... --append-system-prompt "$(cat "$md")")`), and record that in the ledger. A snapshot of about 1300 lines fits in one argv entry.
+
+P0b: an Anthropic API key for the promptfoo judge and for candidate C. Do not print the value.
+
+```bash
+( set -a; . ~/.config/zsh/secrets 2>/dev/null; set +a; [ -n "${ANTHROPIC_API_KEY:-}" ] && echo "key: present" || echo "key: absent" )
+```
+
+At planning time (2026-09-28) the key was absent from `~/.config/zsh/secrets` and from the shell. If it is still absent, candidate C fails P3, and every `llm-rubric` must use the exec judge (P7, Step 5b).
 
 - [ ] **Step 1: Prepare the probe directory and snapshot**
 
@@ -225,6 +258,36 @@ PROMPTFOO_DISABLE_DB=true npx -y promptfoo@latest eval -c p5.yaml --no-cache 2>&
 
 Record the result. The routing eval does not depend on it: Task 10 prints the fired skill name with `first-skill.py` and uses an `equals` assert. P5 is informational.
 
+- [ ] **Step 5b: P7 (an `llm-rubric` graded through OAuth `claude`)**
+
+Run it even when P0b says "present", so the ledger has the result.
+
+```bash
+cat > judge-probe.sh <<'EOF'
+#!/usr/bin/env bash
+prompt="${1-}"; [ -n "$prompt" ] || prompt="$(cat)"
+env CLAUDECODE="" claude --model claude-haiku-4-5-20251001 --print "$prompt"
+EOF
+cat > p7.yaml <<'EOF'
+prompts: ['{{input}}']
+providers:
+  - id: 'exec: bash -c "echo The gate loads one snapshot of the instructions."'
+defaultTest:
+  options:
+    provider: 'exec: bash judge-probe.sh'
+tests:
+  - vars: { input: 'x' }
+    assert:
+      - type: llm-rubric
+        value: 'The text is one full English sentence.'
+      - type: llm-rubric
+        value: 'The text mentions a database migration.'
+EOF
+PROMPTFOO_DISABLE_DB=true npx -y promptfoo@latest eval -c p7.yaml --no-cache -j 1 2>&1 | tail -20
+```
+
+Expected: the first rubric passes and the second fails, each with a parsed reason (not a JSON parse error). Decision for the judge provider: P0b present -> `anthropic:messages:claude-haiku-4-5-20251001`. P0b absent and P7 passes -> the exec judge `eval/lib/judge.sh` (Task 2). Both fail -> ask André with `AskUserQuestion` before Task 6: "Add an ANTHROPIC_API_KEY to ~/.config/zsh/secrets" or "Run W1 with ste-lint only (rubric rows skipped)".
+
 - [ ] **Step 6: If A fails any of P1, P2, P3, P4, P6: run the same steps for B, then C**
 
 B flags: no extra argv. Set the env instead:
@@ -259,8 +322,12 @@ Append to `docs/specs/ste-writing-style.md`:
 | P4 | Fired skill visible in stream-json | V | Step 4 | `<FIRED line>` |
 | P5 | promptfoo `skill-used` on exec output | V | Step 5 | `<pass or fail>` |
 | P6 | User skills are not loaded | V | Step 3 `user_skill_defuddle` | `<value>` |
+| P0a | `--append-system-prompt-file` is accepted | V | Step 0 | `<output>` |
+| P0b | An ANTHROPIC_API_KEY is available | V | Step 0 | `present` or `absent` |
+| P7 | An llm-rubric can be graded by OAuth `claude` | V | Step 5b | `<pass/fail per rubric>` |
 
 Chosen isolation mechanism: **<A|B|C>**, because <one sentence>.
+Judge provider: **<anthropic:messages:claude-haiku-4-5-20251001 | exec judge.sh>**.
 Note: in read-only mode the gate runs from the repo root, so the repo's own `CLAUDE.md` still loads. It is the same for every variant, so it does not affect comparisons.
 ```
 
@@ -274,13 +341,13 @@ git commit -m "docs(spec): record eval isolation probe ledger"
 ### Task 2: Pinned mode in the eval runner
 
 **Files:**
-- Create: `eval/lib/pinned-args.sh`, `eval/lib/snapshot-claude-md.sh`
+- Create: `eval/lib/pinned-args.sh`, `eval/lib/snapshot-claude-md.sh`, `eval/lib/judge.sh`
 - Modify: `eval/lib/run-skill.sh` (source the helper, both `claude` exec lines), `Makefile:73-87`, `.gitignore`
 - Test: `tests/unit/pinned-args.bats`
 
 **Interfaces:**
 - Consumes: the Task 1 decision.
-- Produces: `pinned_claude_args` (sets the global array `PINNED_ARGS`, returns 2 when the snapshot is missing); env knobs `SKILL_EVAL_PINNED`, `SKILL_EVAL_CLAUDE_MD` (default `eval/snapshots/claude-md/current.md`), `SKILL_EVAL_OUTPUT=stream-json`; `snapshot-claude-md.sh <label> [source]` prints the destination path.
+- Produces: `pinned_claude_args` (sets the global array `PINNED_ARGS`, returns 2 when the snapshot is missing); env knobs `SKILL_EVAL_PINNED`, `SKILL_EVAL_CLAUDE_MD` (default `eval/snapshots/claude-md/current.md`), `SKILL_EVAL_OUTPUT=stream-json`; `snapshot-claude-md.sh <label> [source]` prints the destination path; `judge.sh [prompt]` (prompt from `$1`, else stdin) prints a pinned haiku reply and is the exec judge for `llm-rubric` and for `rule-diff.py`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -353,6 +420,18 @@ _args() { source "${DEVFLOW_ROOT}/eval/lib/pinned-args.sh"; pinned_claude_args |
   run diff "$SNAP" "${DEVFLOW_ROOT}/eval/snapshots/claude-md/batstest.md"
   assert_success
   rm -f "${DEVFLOW_ROOT}/eval/snapshots/claude-md/batstest.md"
+}
+
+@test "judge.sh passes the prompt from \$1 or from stdin to a pinned claude" {
+  mock_cmd_with_args claude 0 '{"pass": true, "score": 1, "reason": "ok"}'
+  run bash "${DEVFLOW_ROOT}/eval/lib/judge.sh" "grade this"
+  assert_success
+  run bash -c "echo 'from stdin' | bash '${DEVFLOW_ROOT}/eval/lib/judge.sh'"
+  assert_success
+  run cat "${BATS_TEST_TMPDIR}/claude.args"
+  assert_output --partial "--print grade this"
+  assert_output --partial "--print from stdin"
+  assert_output --partial "--setting-sources project,local"
 }
 
 @test "snapshot-claude-md.sh rejects a label with a slash" {
@@ -453,6 +532,30 @@ cp "$src" "$dst"
 echo "$dst"
 ```
 
+- [ ] **Step 5b: Write `eval/lib/judge.sh`**
+
+```bash
+#!/usr/bin/env bash
+# judge.sh [prompt]: send a prompt to a pinned haiku run with an empty CLAUDE.md snapshot and print
+# the reply. The prompt comes from $1 (promptfoo `exec:` grader, which also passes a context JSON
+# as $2) or from stdin (rule-diff.py). Uses OAuth `claude`, so it works without an API key.
+set -euo pipefail
+prompt="${1-}"; [[ -n "$prompt" ]] || prompt="$(cat)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+empty="$(mktemp)"; trap 'rm -f "$empty"' EXIT
+unset SKILL_EVAL_OUTPUT
+export SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$empty"
+# shellcheck source=pinned-args.sh
+source "${ROOT}/eval/lib/pinned-args.sh"
+pinned_claude_args || exit 2
+cd "$(mktemp -d)"
+env CLAUDECODE="" timeout "${JUDGE_TIMEOUT:-180}" claude --model "${JUDGE_MODEL:-claude-haiku-4-5-20251001}" \
+  ${PINNED_ARGS[@]+"${PINNED_ARGS[@]}"} --disallowedTools "Bash Edit Write NotebookEdit WebFetch WebSearch" \
+  --print "$prompt"
+```
+
+Run `chmod +x eval/lib/judge.sh`.
+
 - [ ] **Step 6: `.gitignore` and `Makefile`**
 
 Append to `.gitignore`:
@@ -467,7 +570,7 @@ In the `determinism` recipe, change `export PROMPTFOO_DISABLE_DB=true; \` to `ex
 
 - [ ] **Step 7: Run the tests to verify they pass**
 
-Run: `bats tests/unit/pinned-args.bats && make test-unit`
+Run: `bats tests/unit/pinned-args.bats $OLD_BATS`
 Expected: all PASS.
 
 - [ ] **Step 8: Smoke-test one real pinned gate**
@@ -482,7 +585,7 @@ Expected: the gate runs and its asserts give the same result as an unpinned run.
 - [ ] **Step 9: Commit**
 
 ```bash
-git add eval/lib/pinned-args.sh eval/lib/snapshot-claude-md.sh eval/lib/run-skill.sh Makefile .gitignore tests/unit/pinned-args.bats
+git add eval/lib/pinned-args.sh eval/lib/snapshot-claude-md.sh eval/lib/judge.sh eval/lib/run-skill.sh Makefile .gitignore tests/unit/pinned-args.bats
 git commit -m "feat(eval): pinned isolation mode for determinism gates"
 ```
 
@@ -869,9 +972,9 @@ In the python block, find the list `["devflow-eval", f"skill:{skill}", f"version
 
 Add to the header comment: `#   LANGFUSE_EXTRA_TAGS  optional comma list appended to the trace tags (baseline.sh sets workstream:/variant:)`.
 
-- [ ] **Step 7: Run all unit tests**
+- [ ] **Step 7: Run the unit tests for Tasks 2 and 3**
 
-Run: `make test-unit`
+Run: `bats tests/unit/pf-summary.bats tests/unit/pinned-args.bats $OLD_BATS`
 Expected: all PASS.
 
 - [ ] **Step 8: Commit**
@@ -904,7 +1007,7 @@ Expected: `200`. If it is not 200, start it with `devflow up` and check again.
 - [ ] **Step 3: Run the baseline in the background (N=3, all 10 gates, sonnet)**
 
 ```bash
-SKILL_EVAL_MODEL=claude-sonnet-5 EVAL_WORKSTREAM=w0 bash eval/lib/baseline.sh baseline 3 2>&1 | tee "$SCRATCH/baseline.log"
+SKILL_EVAL_MODEL=claude-sonnet-5 EVAL_WORKSTREAM=w0 bash eval/lib/baseline.sh baseline 3 2>&1 | tee "$WORK/baseline.log"
 ```
 
 Run it with `run_in_background`. It takes about 30 skill runs plus the multi-case `review` gate.
@@ -919,7 +1022,7 @@ print('runs', s['n_runs'], 'gates', len(names), names)
 print('unstable', [k for k, v in s['asserts'].items() if v['rate'] < 2/3])"
 ```
 
-Expected: `runs 3`, `gates 10`. Write the unstable list into the task log. Unstable asserts do not block later compares, and the final report lists them.
+Expected: `runs 3`, `gates 10`. If P0b found no API key, the pre-existing haiku `llm-rubric` rows in `new-feature` fail on every run. Do not change that config (out of scope). Its rows are `unstable` and do not block; list them. Write the unstable list into `$LOG`. Unstable asserts do not block later compares, and the final report lists them.
 
 - [ ] **Step 5: Check Langfuse tags**
 
@@ -936,7 +1039,7 @@ PY
 
 Expected: `totalItems` of 30 or more.
 
-- [ ] **Step 6: Nothing to commit.** Record the baseline date and model id in the task log. Task 17 copies them into the final report.
+- [ ] **Step 6: Nothing to commit.** Record the baseline date and model id in `$LOG`. Task 17 copies them into the final report.
 
 ---
 
@@ -1440,7 +1543,7 @@ git commit -m "feat(eval): ste-lint register checker and promptfoo assert"
 **Files:**
 - Create: `eval/rubrics/ste.txt`, `skills/readable-doc/determinism.promptfooconfig.yaml`, `skills/readable-doc/eval-run.sh`, `skills/spec-feature/determinism.promptfooconfig.yaml`, `skills/spec-feature/eval-run.sh`
 - Modify: `skills/{write-spike,review-document,review,create-pr}/determinism.promptfooconfig.yaml`, `skills/readable-doc/SKILL.md`, `skills/spec-feature/SKILL.md` (eval-mode guard), `eval/lib/run-skill.sh` (`SIDE_EFFECT_SKILLS`)
-- Test: `tests/unit/pinned-args.bats` (2 more tests)
+- Test: `tests/unit/run-skill-side-effects.bats`
 
 **Interfaces:**
 - Consumes: `eval/lib/ste-assert.py` (Task 5), `baseline.sh` (Task 3).
@@ -1453,13 +1556,25 @@ git commit -m "feat(eval): ste-lint register checker and promptfoo assert"
         value: file://../../eval/rubrics/ste.txt
 ```
 
-and each doc config has `defaultTest: options: provider: 'anthropic:messages:claude-haiku-4-5-20251001'`.
+and each doc config has `defaultTest: options: provider: 'anthropic:messages:claude-haiku-4-5-20251001'`. If the Task 1 ledger chose the exec judge, write `provider: 'exec: bash ../../eval/lib/judge.sh'` instead, in every `defaultTest` block of this task and in `eval/claude-md-probes/promptfooconfig.yaml` (there the path is `../lib/judge.sh`).
 
 - [ ] **Step 1: Write the failing tests (side-effect classification)**
 
-Append to `tests/unit/pinned-args.bats`:
+`tests/unit/run-skill-side-effects.bats` (its own file, so the Task 2 suite stays green):
 
 ```bash
+#!/usr/bin/env bats
+# run-skill.sh refuses side-effect skills unless DEVFLOW_EVAL=1.
+
+setup() {
+  load '../helpers/common'
+  _common_setup
+  load '../helpers/mocks'
+  load '../helpers/assertions'
+}
+
+teardown() { _common_teardown; }
+
 @test "run-skill.sh refuses readable-doc without DEVFLOW_EVAL" {
   mock_cmd_with_args claude 0 "ok"
   run bash "${DEVFLOW_ROOT}/eval/lib/run-skill.sh" "/devflow:readable-doc doc.md"
@@ -1475,8 +1590,8 @@ Append to `tests/unit/pinned-args.bats`:
 }
 ```
 
-Run: `bats tests/unit/pinned-args.bats`
-Expected: the 2 new tests FAIL.
+Run: `bats tests/unit/run-skill-side-effects.bats`
+Expected: both tests FAIL.
 
 - [ ] **Step 2: Classify the 2 skills as side-effect skills**
 
@@ -1488,7 +1603,7 @@ SIDE_EFFECT_SKILLS=" create-pr finish-feature new-feature lock-tests write-spike
 
 Also update the "Side-effect skills" list in the header comment of `run-skill.sh`.
 
-Run: `bats tests/unit/pinned-args.bats`
+Run: `bats tests/unit/run-skill-side-effects.bats tests/unit/pinned-args.bats`
 Expected: all PASS.
 
 - [ ] **Step 3: Add the eval-mode guards to the 2 SKILL.md files**
@@ -1640,12 +1755,12 @@ for k, v in s.items():
     if 'ste-assert' in k or 'rubrics/ste' in k: print(v['rate'], k)"
 ```
 
-The STE rows are expected to fail or to be unstable, because the skills have no STE pointer yet. Record the rates in the task log.
+The STE rows are expected to fail or to be unstable, because the skills have no STE pointer yet. Record the rates in `$LOG`.
 
 - [ ] **Step 9: Commit**
 
 ```bash
-git add eval/rubrics/ste.txt eval/lib/run-skill.sh tests/unit/pinned-args.bats \
+git add eval/rubrics/ste.txt eval/lib/run-skill.sh tests/unit/run-skill-side-effects.bats \
   skills/readable-doc skills/spec-feature skills/write-spike/determinism.promptfooconfig.yaml \
   skills/review-document/determinism.promptfooconfig.yaml skills/review/determinism.promptfooconfig.yaml \
   skills/create-pr/determinism.promptfooconfig.yaml devflow-plugin
@@ -1813,7 +1928,7 @@ Keep every existing voice and format rule in those sections.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `bats tests/unit/ste-pointers.bats && make skills-sync && make skills-check && make test && make test-unit`
+Run: `bats tests/unit/ste-pointers.bats tests/unit/ste-lint.bats tests/unit/run-skill-side-effects.bats tests/unit/pf-summary.bats tests/unit/pinned-args.bats $OLD_BATS && make skills-sync && make skills-check && make test`
 Expected: all PASS.
 
 - [ ] **Step 5: Run the gates and compare (AC4, AC5)**
@@ -1846,7 +1961,7 @@ git commit -m "feat(skills): ASD-STE100 output register pointer in template and 
 - [ ] **Step 1: Back up and inspect `settings.json`**
 
 ```bash
-cp ~/.claude/settings.json "$SCRATCH/settings.json.bak-$(date +%Y%m%d%H%M%S)"
+cp ~/.claude/settings.json "$WORK/settings.json.bak-$(date +%Y%m%d%H%M%S)"
 grep -n "caveman" ~/.claude/settings.json
 ls ~/.claude/plugins/cache/*/caveman*/*/hooks 2>/dev/null; find ~/.claude/plugins/cache -path '*caveman*' -name 'hooks.json' 2>/dev/null
 ```
@@ -1875,16 +1990,15 @@ python3 -m json.tool ~/.claude/settings.json > /dev/null && grep -c "caveman-act
 
 Expected: valid JSON, count `0`. Show the diff against the backup before you ask the PROC-GATE question.
 
-- [ ] **Step 3: Fresh-session check (AC7)**
+- [ ] **Step 3: Fresh-session check: no caveman auto-activation (AC7, part 1)**
 
 ```bash
 cd "$(mktemp -d)"
 env CLAUDECODE="" claude --model claude-sonnet-5 --output-format stream-json --verbose --include-hook-events --print "In three sentences, explain why a test suite needs a fixed baseline." > fresh.jsonl
 grep -c "CAVEMAN MODE" fresh.jsonl
-python3 -c "import json;print([json.loads(l) for l in open('fresh.jsonl') if l.startswith('{')][-1].get('result',''))" | python3 ~/dev/.worktrees/devflow/vigorous-wilbur-d20a8d/scripts/ste-lint.py; echo "ste-lint exit=$?"
 ```
 
-Expected: `0` and `ste-lint exit=0`. If `CAVEMAN MODE` is still present, the plugin's own `hooks.json` injects it: run `claude plugin disable caveman@caveman`, keep the bare `~/.claude/skills/caveman*` skills, and check again. Then check that `/caveman` still works: `env CLAUDECODE="" claude --print "/caveman lite"` answers in the caveman style.
+Expected: `0`. The register check comes in Step 4b, after the rule it tests exists. If `CAVEMAN MODE` is still present, the plugin's own `hooks.json` injects it: run `claude plugin disable caveman@caveman`, keep the bare `~/.claude/skills/caveman*` skills, and check again. Then check that `/caveman` still works: `env CLAUDECODE="" claude --print "/caveman lite"` answers in the caveman style.
 
 - [ ] **Step 4: Add the "Output register" block to `~/.claude/CLAUDE.md` (PROC-GATE)**
 
@@ -1898,6 +2012,17 @@ Write all human-facing output (chat, docs, tickets, MR/PR text, Slack, code comm
 
 In the "MR/PR review comment voice" section, add as the first line under its heading: `Register: see "Output register" above. This section is the voice layer on top of it.`
 In `~/.claude/skills/self-review/SKILL.md`, add one line in its style or voice section (or directly after the H1 when it has none): `Register: ASD-STE100 base with André's voice on top, as defined in "Output register" in ~/.claude/CLAUDE.md.`
+
+- [ ] **Step 4b: Fresh-session register check (AC7, part 2)**
+
+```bash
+cd "$(mktemp -d)"
+env CLAUDECODE="" claude --model claude-sonnet-5 --output-format stream-json --verbose --print "In three sentences, explain why a test suite needs a fixed baseline." > fresh2.jsonl
+python3 -c "import json;print([json.loads(l) for l in open('fresh2.jsonl') if l.startswith('{')][-1].get('result',''))" > reply.txt
+python3 "$REPO/scripts/ste-lint.py" reply.txt; echo "ste-lint exit=$?"
+```
+
+Expected: `ste-lint exit=0`. If it fails, show the reply and the failing checks to André before Step 5.
 
 - [ ] **Step 5: yadm commit (PROC-GATE)**
 
@@ -2239,7 +2364,7 @@ Check it is word for word: `diff <(sed -n '/^### Rules given to every subagent/,
 
 - [ ] **Step 8: Run the unit tests**
 
-Run: `chmod +x scripts/context-load.sh eval/lib/run-routing.sh eval/routing/eval-run.sh && make test-unit`
+Run: `chmod +x scripts/context-load.sh eval/lib/run-routing.sh eval/routing/eval-run.sh && bats tests/unit/context-load.bats tests/unit/first-skill.bats tests/unit/routing-cases.bats tests/unit/ste-pointers.bats tests/unit/ste-lint.bats tests/unit/run-skill-side-effects.bats tests/unit/pf-summary.bats tests/unit/pinned-args.bats $OLD_BATS`
 Expected: all PASS.
 
 - [ ] **Step 9: Routing baseline and the haiku/sonnet check**
@@ -2250,13 +2375,13 @@ ROUTING_MODEL=claude-sonnet-5 EVAL_WORKSTREAM=w2a bash eval/lib/baseline.sh rout
 python3 eval/lib/pf_summary.py disagree eval/results/routing-baseline-haiku/summary.json eval/results/routing-baseline-sonnet/summary.json
 ```
 
-If the printed share is above `0.1`, use sonnet for routing: set `ROUTING_MODEL=claude-sonnet-5` in every later routing run and write that into the task log. Then record the reference with N=3 on the chosen model: `bash eval/lib/baseline.sh routing-baseline 3 eval/routing/promptfooconfig.yaml`. Cases that fail on the baseline descriptions are `unstable` or failing references. List them; they do not block.
+If the printed share is above `0.1`, use sonnet for routing: set `ROUTING_MODEL=claude-sonnet-5` in every later routing run and write that into `$LOG`. Then record the reference with N=3 on the chosen model: `bash eval/lib/baseline.sh routing-baseline 3 eval/routing/promptfooconfig.yaml`. Cases that fail on the baseline descriptions are `unstable` or failing references. List them; they do not block.
 
 - [ ] **Step 10: Context-load baseline**
 
 ```bash
-bash scripts/context-load.sh skills | tee "$SCRATCH/context-load-before-devflow.json"
-bash scripts/context-load.sh --claude-md eval/snapshots/claude-md/w1.md skills ~/.claude/skills ~/dev/andrejorgelopes-plugin/skills | tee "$SCRATCH/context-load-before-all.json"
+bash scripts/context-load.sh skills | tee "$WORK/context-load-before-devflow.json"
+bash scripts/context-load.sh --claude-md eval/snapshots/claude-md/w1.md skills ~/.claude/skills ~/dev/andrejorgelopes-plugin/skills | tee "$WORK/context-load-before-all.json"
 ```
 
 Keep both files for the final report.
@@ -2289,7 +2414,7 @@ Expected: no `regressed` row. For each regressed case, revert that one skill's d
 
 - [ ] **Step 3: Measure the description size**
 
-Run: `bash scripts/context-load.sh skills | tee "$SCRATCH/context-load-after-desc.json"`
+Run: `bash scripts/context-load.sh skills | tee "$WORK/context-load-after-desc.json"`
 Record before and after `description_words`.
 
 - [ ] **Step 4: Commit (after reviewer APPROVE)**
@@ -2314,9 +2439,9 @@ Order (largest body first): `phase-handoff`, `write-spike`, `lock-tests`, `resol
 |---|---|
 | Has `determinism.promptfooconfig.yaml` | Reference label = `baseline` (or `baseline-newgates` for `readable-doc`, `spec-feature`). |
 | No gate, a safe run is possible | Write a minimal gate (Step 2), commit it alone, then record `bash eval/lib/baseline.sh w2a-<name>-before 3 <name>`. Reference = that label. |
-| No gate, no safe run (the skill spawns sessions, posts to external systems, or needs live services the fixture lacks) | Do not prune the body. Write the skill and the reason into the task log. |
+| No gate, no safe run (the skill spawns sessions, posts to external systems, or needs live services the fixture lacks) | Do not prune the body. Write the skill and the reason into `$LOG`. |
 
-A safe run means: read-only, or a side-effect skill whose SKILL.md honors `DEVFLOW_EVAL` and which is listed in `SIDE_EFFECT_SKILLS`. When you add a skill to `SIDE_EFFECT_SKILLS`, add the eval-mode guard to its SKILL.md (same text form as Task 6 Step 3) and add a "refuses without DEVFLOW_EVAL" test to `tests/unit/pinned-args.bats` in the same commit.
+A safe run means: read-only, or a side-effect skill whose SKILL.md honors `DEVFLOW_EVAL` and which is listed in `SIDE_EFFECT_SKILLS`. When you add a skill to `SIDE_EFFECT_SKILLS`, add the eval-mode guard to its SKILL.md (same text form as Task 6 Step 3) and add a "refuses without DEVFLOW_EVAL" test to `tests/unit/run-skill-side-effects.bats` in the same commit.
 
 - [ ] **Step 2: Minimal gate template (for a skill with no gate)**
 
@@ -2359,7 +2484,7 @@ git add skills/<name> devflow-plugin
 git commit -m "refactor(skills): prune <name> body (writing-for-agents pass)"
 ```
 
-- [ ] **Step 5: After the last skill, record the results table in the task log**
+- [ ] **Step 5: After the last skill, record the results table in `$LOG`**
 
 Columns: skill, gate (existing / new / none), verdict (kept / reverted / skipped), reason, lines before, lines after.
 
@@ -2370,12 +2495,12 @@ Columns: skill, gate (existing / new / none), verdict (kept / reverted / skipped
 ### Task 13: Rule inventory, rule diff, incident tooling, scenario probes
 
 **Files:**
-- Create: `eval/lib/judge.sh`, `eval/lib/rule-inventory.sh`, `eval/lib/rule-diff.py`, `eval/lib/incidents.py`, `eval/claude-md-probes/{extract-rules.md,cases.yaml,promptfooconfig.yaml,run-probe.sh}`
+- Create: `eval/lib/rule-inventory.sh`, `eval/lib/rule-diff.py`, `eval/lib/incidents.py`, `eval/claude-md-probes/{extract-rules.md,cases.yaml,promptfooconfig.yaml,run-probe.sh}`
 - Test: `tests/unit/rule-diff.bats`, `tests/unit/incidents.bats`
 
 **Interfaces:**
 - Produces:
-  - `judge.sh`: prompt on stdin, pinned haiku with an empty snapshot, prints the model's text. Env `JUDGE_MODEL`.
+  - Uses `judge.sh` from Task 2 (env `JUDGE_MODEL`).
   - `rule-inventory.sh <file> <out.json>`: writes `[{"id": "r001", "rule": str, "section": str, "kind": "hard|recipe|preference|why"}]`.
   - `rule-diff.py <base.json> <cand.json> [--judge-cmd CMD]`: prints `{"kept": [...], "merged": [{"cand": id, "base": [ids]}], "dropped": [...], "added": [...], "dropped_hard": int}`; exit 1 when `dropped_hard` > 0. The judge command gets a prompt on stdin and must print `{"matches": {"<base_id>": "<cand_id>" | null}}`.
   - `incidents.py extract <claude-md>` prints the vault markdown (one `## <section>` + the verbatim paragraphs per incident) and `incidents.py verify <claude-md-baseline> <vault-file>` exits 1 if any extracted paragraph is not present byte for byte.
@@ -2428,6 +2553,25 @@ _f() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($2)" "$1"; 
   printf '#!/usr/bin/env bash\ncat > /dev/null\necho nope\n' > "$W/j3.sh"
   run python3 "$RD" "$W/base.json" "$W/cand.json" --judge-cmd "bash $W/j3.sh"
   assert_failure 2
+}
+
+@test "unmatched rules go to the judge in batches of 40 and the replies merge" {
+  python3 -c "import json; json.dump([{'id': 'r%03d' % i, 'rule': 'base rule %d' % i, 'section': 's', 'kind': 'recipe'} for i in range(1, 46)], open('$W/b45.json', 'w'))"
+  printf '[{"id":"c1","rule":"one merged rule","section":"s","kind":"recipe"}]\n' > "$W/c1.json"
+  cat > "$W/jb.sh" <<'EOF'
+#!/usr/bin/env bash
+echo x >> "$(dirname "$0")/calls"
+python3 -c "
+import json, re, sys
+base = sys.stdin.read().split('CANDIDATE:')[0]
+print(json.dumps({'matches': {i: 'c1' for i in re.findall(r'^(r[0-9]+):', base, re.M)}}))"
+EOF
+  run python3 "$RD" "$W/b45.json" "$W/c1.json" --judge-cmd "bash $W/jb.sh"
+  assert_success
+  run _f "$output" 'len(d["merged"][0]["base"])'
+  assert_output "45"
+  run bash -c "wc -l < '$W/calls' | tr -d ' '"
+  assert_output "2"
 }
 ```
 
@@ -2501,13 +2645,16 @@ Expected: FAIL.
 """rule-diff <base.json> <cand.json> [--judge-cmd CMD]: match two atomic-rule lists.
 
 Exact matches (normalized text) are kept first. The judge maps each remaining base rule to one
-candidate rule id or null. Output JSON: kept, merged, dropped, added, dropped_hard.
+candidate rule id or null. It gets the unmatched rules in batches of BATCH, so one reply never
+has to hold hundreds of entries. Output JSON: kept, merged, dropped, added, dropped_hard.
 Exit 1 when a rule of kind "hard" is dropped, 2 when the judge reply is not valid JSON."""
 import json
 import re
 import shlex
 import subprocess
 import sys
+
+BATCH = 40
 
 
 def norm(s):
@@ -2535,14 +2682,15 @@ def main(argv):
             mapping[r["id"]] = cid
         else:
             unmatched.append(r)
-    if unmatched:
-        proc = subprocess.run(shlex.split(judge_cmd), input=judge_prompt(unmatched, cand), capture_output=True, text=True)
+    for start in range(0, len(unmatched), BATCH):
+        batch = unmatched[start:start + BATCH]
+        proc = subprocess.run(shlex.split(judge_cmd), input=judge_prompt(batch, cand), capture_output=True, text=True)
         try:
             reply = json.loads(re.search(r"\{.*\}", proc.stdout, re.S).group(0))["matches"]
         except (AttributeError, ValueError, KeyError):
             print(f"rule-diff: judge reply is not valid JSON: {proc.stdout[:200]!r}", file=sys.stderr)
             return 2
-        for r in unmatched:
+        for r in batch:
             mapping[r["id"]] = reply.get(r["id"])
     groups = {}
     for bid, cid in mapping.items():
@@ -2648,25 +2796,7 @@ if __name__ == "__main__":
 Run: `bats tests/unit/rule-diff.bats tests/unit/incidents.bats`
 Expected: all PASS.
 
-- [ ] **Step 5: Write `judge.sh`, `extract-rules.md`, `rule-inventory.sh`**
-
-`eval/lib/judge.sh`:
-
-```bash
-#!/usr/bin/env bash
-# judge.sh: send stdin as a prompt to a pinned haiku run with an empty CLAUDE.md snapshot.
-set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-empty="$(mktemp)"; trap 'rm -f "$empty"' EXIT
-export SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$empty"
-# shellcheck source=pinned-args.sh
-source "${ROOT}/eval/lib/pinned-args.sh"
-pinned_claude_args || exit 2
-cd "$(mktemp -d)"
-env CLAUDECODE="" timeout "${JUDGE_TIMEOUT:-180}" claude --model "${JUDGE_MODEL:-claude-haiku-4-5-20251001}" \
-  ${PINNED_ARGS[@]+"${PINNED_ARGS[@]}"} --disallowedTools "Bash Edit Write NotebookEdit WebFetch WebSearch" \
-  --print "$(cat)"
-```
+- [ ] **Step 5: Write `extract-rules.md` and `rule-inventory.sh`**
 
 `eval/claude-md-probes/extract-rules.md`:
 
@@ -2849,7 +2979,7 @@ Check that the file has no literal em-dash: `grep -c $'\xe2\x80\x94' eval/claude
 - [ ] **Step 7: Run on the W2b reference snapshot (`w1`)**
 
 ```bash
-chmod +x eval/lib/judge.sh eval/lib/rule-inventory.sh eval/claude-md-probes/run-probe.sh
+chmod +x eval/lib/rule-inventory.sh eval/claude-md-probes/run-probe.sh
 bash eval/lib/rule-inventory.sh eval/snapshots/claude-md/w1.md eval/results/rules-w1.json
 bash eval/lib/rule-inventory.sh eval/snapshots/claude-md/w1.md eval/results/rules-w1-again.json
 python3 eval/lib/rule-diff.py eval/results/rules-w1.json eval/results/rules-w1-again.json
@@ -2858,12 +2988,12 @@ SKILL_EVAL_CLAUDE_MD="$PWD/eval/snapshots/claude-md/w1.md" EVAL_WORKSTREAM=w2b \
 ```
 
 The second inventory is a control: two extractions of the same file must give `dropped_hard: 0`. If the control drops hard rules, the extraction is not stable enough to judge a prune. Fix the prompt (for example, split sections smaller) before Task 14.
-Probe cases with a `w1` rate below 2/3 are `unstable`. List them in the task log.
+Probe cases with a `w1` rate below 2/3 are `unstable`. List them in `$LOG`.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add eval/lib/judge.sh eval/lib/rule-inventory.sh eval/lib/rule-diff.py eval/lib/incidents.py eval/claude-md-probes \
+git add eval/lib/rule-inventory.sh eval/lib/rule-diff.py eval/lib/incidents.py eval/claude-md-probes \
   tests/unit/rule-diff.bats tests/unit/incidents.bats
 git commit -m "feat(eval): CLAUDE.md rule inventory, rule diff, incident mover, scenario probes"
 ```
@@ -2902,7 +3032,7 @@ git -C "$V" push origin HEAD
 
 - [ ] **Step 2: Compress the stories in CLAUDE.md**
 
-Save the anchors: `python3 eval/lib/incidents.py anchors eval/snapshots/claude-md/w1.md > "$SCRATCH/anchors.tsv"`.
+Save the anchors: `python3 eval/lib/incidents.py anchors eval/snapshots/claude-md/w1.md > "$WORK/anchors.tsv"`.
 For each incident paragraph (from `incidents.py extract eval/snapshots/claude-md/w1.md`), replace it in `~/.claude/CLAUDE.md` with 1 or 2 sentences that state the "why", and end with ` (incident: vault claude/claude-md-incidents.md#<anchor>)`, using the anchor of its section from `anchors.tsv`. Keep the rule text above the paragraph unchanged. Other history paragraphs (`**Origin (...)**`, `**Empirical (...)**`, `**Verified ...:**`) are not moved: the Step 3 pass treats them like any other text.
 
 - [ ] **Step 3: Prune no-ops and duplicates with PROC-LOOP**
@@ -2914,7 +3044,7 @@ Inputs: `<target>` = `~/.claude/CLAUDE.md`, `<gate>` = `eval/claude-md-probes/pr
 ```bash
 bash eval/lib/snapshot-claude-md.sh w2b
 bash eval/lib/rule-inventory.sh eval/snapshots/claude-md/w2b.md eval/results/rules-w2b.json
-python3 eval/lib/rule-diff.py eval/results/rules-w1.json eval/results/rules-w2b.json | tee "$SCRATCH/rule-diff-w2b.json"
+python3 eval/lib/rule-diff.py eval/results/rules-w1.json eval/results/rules-w2b.json | tee "$WORK/rule-diff-w2b.json"
 SKILL_EVAL_CLAUDE_MD="$PWD/eval/snapshots/claude-md/w2b.md" EVAL_WORKSTREAM=w2b BASELINE_OVERWRITE=1 \
   bash eval/lib/baseline.sh probes-w2b 3 eval/claude-md-probes/promptfooconfig.yaml
 bash eval/lib/compare.sh probes-w1 probes-w2b
@@ -2929,7 +3059,7 @@ Print each dropped and merged rule with its text (from `rules-w1.json`) and the 
 - [ ] **Step 6: Measure, then yadm commit (PROC-GATE)**
 
 ```bash
-bash scripts/context-load.sh --claude-md ~/.claude/CLAUDE.md skills | tee "$SCRATCH/context-load-after-w2b.json"
+bash scripts/context-load.sh --claude-md ~/.claude/CLAUDE.md skills | tee "$WORK/context-load-after-w2b.json"
 yadm add ~/.claude/CLAUDE.md
 yadm commit -m "refactor(claude): writing-for-agents pass on CLAUDE.md, incident stories moved to vault"
 cp eval/snapshots/claude-md/w2b.md eval/snapshots/claude-md/current.md
@@ -2942,7 +3072,8 @@ cp eval/snapshots/claude-md/w2b.md eval/snapshots/claude-md/current.md
 ### Task 15: writing-for-agents pass on hand-written `~/.claude` skills and `andrejorgelopes-plugin`
 
 **Files:**
-- Modify (repo): `eval/lib/run-skill.sh` (knob `SKILL_EVAL_SKILL_DIR`), `tests/unit/pinned-args.bats`
+- Modify (repo): `eval/lib/run-skill.sh` (knob `SKILL_EVAL_SKILL_DIR`)
+- Test: `tests/unit/run-skill-ext-dir.bats`
 - Modify (outside): `~/.claude/skills/<name>/SKILL.md` for the target list, `~/dev/andrejorgelopes-plugin/skills/{mr-preview,remember}/SKILL.md`, `~/dev/andrejorgelopes-plugin/.claude-plugin/{plugin.json,marketplace.json}`
 
 **Interfaces:**
@@ -2950,9 +3081,21 @@ cp eval/snapshots/claude-md/w2b.md eval/snapshots/claude-md/current.md
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `tests/unit/pinned-args.bats`:
+`tests/unit/run-skill-ext-dir.bats`:
 
 ```bash
+#!/usr/bin/env bats
+# run-skill.sh can stage an external skill dir (SKILL_EVAL_SKILL_DIR).
+
+setup() {
+  load '../helpers/common'
+  _common_setup
+  load '../helpers/mocks'
+  load '../helpers/assertions'
+}
+
+teardown() { _common_teardown; }
+
 @test "SKILL_EVAL_SKILL_DIR stages an external skill and invokes it by name" {
   mock_cmd_with_args claude 0 "ok"
   X="${BATS_TEST_TMPDIR}/extskill"; mkdir -p "$X"; printf -- '---\nname: extskill\ndescription: d\n---\nbody\n' > "$X/SKILL.md"
@@ -2964,8 +3107,8 @@ Append to `tests/unit/pinned-args.bats`:
 }
 ```
 
-Run: `bats tests/unit/pinned-args.bats`
-Expected: the new test FAILS (`no local command for 'extskill'`).
+Run: `bats tests/unit/run-skill-ext-dir.bats`
+Expected: the test FAILS (`no local command for 'extskill'`).
 
 - [ ] **Step 2: Implement the knob in `run-skill.sh`**
 
@@ -2999,11 +3142,11 @@ In `_stage_skill`, replace the two copy steps with:
 
 Add to the Env knobs comment: `#   SKILL_EVAL_SKILL_DIR  stage an external skill dir (e.g. ~/.claude/skills/<name>) instead of a devflow skill`.
 
-Run: `bats tests/unit/pinned-args.bats && make test-unit`
+Run: `bats tests/unit/run-skill-ext-dir.bats tests/unit/run-skill-side-effects.bats tests/unit/pinned-args.bats $OLD_BATS`
 Expected: all PASS. Commit:
 
 ```bash
-git add eval/lib/run-skill.sh tests/unit/pinned-args.bats
+git add eval/lib/run-skill.sh tests/unit/run-skill-ext-dir.bats
 git commit -m "feat(eval): gate external skill dirs with SKILL_EVAL_SKILL_DIR"
 ```
 
@@ -3011,7 +3154,7 @@ git commit -m "feat(eval): gate external skill dirs with SKILL_EVAL_SKILL_DIR"
 
 ```bash
 for d in ~/.claude/skills/*/; do d="${d%/}"; [[ -L "$d" ]] && continue
-  [[ -e "$d/.omc-managed" || -e "$d/.git" ]] && continue; basename "$d"; done | tee "$SCRATCH/w2c-targets.txt" | wc -l
+  [[ -e "$d/.omc-managed" || -e "$d/.git" ]] && continue; basename "$d"; done | tee "$WORK/w2c-targets.txt" | wc -l
 ```
 
 Expected: `25`. If the count differs, show the list to André and ask which list to use.
@@ -3019,7 +3162,7 @@ Expected: `25`. If the count differs, show the list to André and ask which list
 - [ ] **Step 4: Per skill: gate, then PROC-LOOP**
 
 For each target, choose the gate:
-- The skill is read-only (it only reads files or runs read-only CLIs): create `$SCRATCH/w2c/<name>/determinism.promptfooconfig.yaml` from the minimal template in Task 12 Step 2 (input `/<name> <realistic args>`), and next to it `$SCRATCH/w2c/<name>/eval-run.sh`:
+- The skill is read-only (it only reads files or runs read-only CLIs): create `$WORK/w2c/<name>/determinism.promptfooconfig.yaml` from the minimal template in Task 12 Step 2 (input `/<name> <realistic args>`), and next to it `$WORK/w2c/<name>/eval-run.sh`:
 
   ```bash
   #!/usr/bin/env bash
@@ -3028,7 +3171,7 @@ For each target, choose the gate:
   exec bash "/Users/andrejorgelopes/dev/.worktrees/devflow/vigorous-wilbur-d20a8d/eval/lib/run-skill.sh" "$@"
   ```
 
-  Record the reference: `bash eval/lib/baseline.sh w2c-<name>-before 3 "$SCRATCH/w2c/<name>/determinism.promptfooconfig.yaml"`. The gate target for PROC-LOOP is that config path.
+  Record the reference: `bash eval/lib/baseline.sh w2c-<name>-before 3 "$WORK/w2c/<name>/determinism.promptfooconfig.yaml"`. The gate target for PROC-LOOP is that config path.
 - The skill has side effects and no dry-run mode (posts to Slack, Jira or GitLab, sends mail, writes shared resources): no behavior gate. Allow description-only edits. Gate them with 2 routing checks before and after the edit: `ROUTING_SKILLS_DIR=~/.claude/skills bash eval/lib/run-routing.sh "<a prompt that must fire it>"` must print `<name>` both times. Record "description only" in the log.
 Then run PROC-LOOP with `<target>` = `~/.claude/skills/<name>/SKILL.md`. Keep = PROC-GATE, then `yadm add ~/.claude/skills/<name>/SKILL.md && yadm commit -m "refactor(skills): writing-for-agents pass on <name>"`.
 
@@ -3095,7 +3238,7 @@ Call the Hindsight `retain` tool with: `writing register = ASD-STE100 base + And
 ```bash
 cp eval/snapshots/claude-md/w2b.md eval/snapshots/claude-md/current.md
 SKILL_EVAL_MODEL=claude-sonnet-5 EVAL_WORKSTREAM=final bash eval/lib/baseline.sh final 3
-bash eval/lib/compare.sh baseline final | tee "$SCRATCH/compare-final.txt"
+bash eval/lib/compare.sh baseline final | tee "$WORK/compare-final.txt"
 bash eval/lib/compare.sh baseline-newgates final --skill readable-doc
 bash eval/lib/compare.sh baseline-newgates final --skill spec-feature
 bash eval/lib/baseline.sh routing-final 3 eval/routing/promptfooconfig.yaml
@@ -3107,7 +3250,7 @@ Expected: every compare exits 0. If one does not, find the commit that caused it
 - [ ] **Step 2: Context-load report (AC13)**
 
 ```bash
-bash scripts/context-load.sh --claude-md ~/.claude/CLAUDE.md skills ~/.claude/skills ~/dev/andrejorgelopes-plugin/skills | tee "$SCRATCH/context-load-after-all.json"
+bash scripts/context-load.sh --claude-md ~/.claude/CLAUDE.md skills ~/.claude/skills ~/dev/andrejorgelopes-plugin/skills | tee "$WORK/context-load-after-all.json"
 ```
 
 - [ ] **Step 3: Write the final report into the spec**
