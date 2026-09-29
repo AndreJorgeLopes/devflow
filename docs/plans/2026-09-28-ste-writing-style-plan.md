@@ -72,7 +72,7 @@ OLD_BATS="tests/unit/deps.bats tests/unit/flows.bats tests/unit/init.bats tests/
 | `eval/lib/rule-diff.py` | Create | Match two rule lists: kept, merged, dropped, added. |
 | `eval/lib/incidents.py` | Create | Extract incident paragraphs from CLAUDE.md; verify they are in the vault file word for word. |
 | `eval/claude-md-probes/{cases.yaml,promptfooconfig.yaml,run-probe.sh,extract-rules.md}` | Create | Scenario probes and the extraction prompt. |
-| `tests/unit/{pinned-args,pf-summary,ste-lint,run-skill-side-effects,ste-pointers,context-load,first-skill,routing-cases,rule-diff,incidents,run-skill-ext-dir}.bats` | Create | Unit tests, one file per task so earlier suites stay green. |
+| `tests/unit/{pinned-args,pf-summary,ste-lint,run-skill-side-effects,vendored-skills,ste-pointers,context-load,first-skill,routing-cases,rule-diff,incidents,run-skill-ext-dir}.bats` | Create | Unit tests, one file per task so earlier suites stay green. |
 | `tests/fixtures/ste/*.md` | Create | ste-lint fixtures. |
 | `.gitignore` | Modify | `eval/results/`, `eval/snapshots/`. |
 | `Makefile` | Modify | `determinism` exports `SKILL_EVAL_PINNED=1`. |
@@ -736,6 +736,7 @@ _rate() { python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['asser
   mkdir -p "$W/empty"
   run python3 "$PF" summarize "$W/empty"
   assert_failure 2
+  assert_output --partial "no run-* directories"
 }
 ```
 
@@ -1260,6 +1261,7 @@ _get() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($2)" "$1"
 @test "a missing file exits 2" {
   run python3 "$LINT" "$BATS_TEST_TMPDIR/nope.md"
   assert_failure 2
+  assert_output --partial "ste-lint:"
 }
 
 @test "empty input passes" {
@@ -1772,9 +1774,15 @@ git commit -m "feat(eval): STE assert and rubric on doc gates, new readable-doc 
 **Files:**
 - Create: `skills/writing-for-agents/{SKILL.md,SKILL-MECHANICS.md,LICENSE,UPSTREAM.md}`, `skills/orwell-writing/{SKILL.md,LICENSE,UPSTREAM.md}`
 - Modify: `skills/registry.json`
+- Test: `tests/unit/vendored-skills.bats` (added in the lock-tests phase: files present, pinned SHA in UPSTREAM.md, MIT license, name+description frontmatter, registry category `writing`)
 
 **Interfaces:**
 - Produces: skills `writing-for-agents` and `orwell-writing` (repo-root, plus generated copies). Tasks 8, 11, 12 and 15 read them.
+
+- [ ] **Step 0: Run the locked test**
+
+Run: `bats tests/unit/vendored-skills.bats`
+Expected: 4 FAIL (`missing writing-for-agents/SKILL.md`, and so on).
 
 - [ ] **Step 1: Fetch the files at the pinned SHAs**
 
@@ -1843,7 +1851,7 @@ Expected: `ok`.
 
 - [ ] **Step 5: Sync and check**
 
-Run: `make skills-sync && make skills-check && make test`
+Run: `bats tests/unit/vendored-skills.bats && make skills-sync && make skills-check && make test`
 Expected: PASS. `devflow-plugin/skills/writing-for-agents/` and `devflow-plugin/commands/writing-for-agents.md` exist.
 
 Note: `build-skills.sh` also copies `LICENSE` and `UPSTREAM.md` into the plugin. That is intended: the license must ship with the skill.
@@ -1851,7 +1859,7 @@ Note: `build-skills.sh` also copies `LICENSE` and `UPSTREAM.md` into the plugin.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add skills/writing-for-agents skills/orwell-writing skills/registry.json devflow-plugin
+git add skills/writing-for-agents skills/orwell-writing skills/registry.json devflow-plugin tests/unit/vendored-skills.bats
 git commit -m "feat(skills): vendor writing-for-agents and orwell-writing (MIT, pinned SHAs)"
 ```
 
@@ -2553,6 +2561,7 @@ _f() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($2)" "$1"; 
   printf '#!/usr/bin/env bash\ncat > /dev/null\necho nope\n' > "$W/j3.sh"
   run python3 "$RD" "$W/base.json" "$W/cand.json" --judge-cmd "bash $W/j3.sh"
   assert_failure 2
+  assert_output --partial "judge reply is not valid JSON"
 }
 
 @test "unmatched rules go to the judge in batches of 40 and the replies merge" {

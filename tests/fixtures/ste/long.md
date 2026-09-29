@@ -1,0 +1,1 @@
+The gate runs every skill in a throwaway directory with a fixed snapshot of the instructions and a pinned model so that each result can be traced to one change and the team can see which change made the output better or worse today.
