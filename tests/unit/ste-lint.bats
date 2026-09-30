@@ -136,3 +136,9 @@ bad = m.get_assert(open('$FX/caveman.md').read(), {})
 print(good['pass'], bad['pass'], 'telegraphic_rate' in bad['reason'])"
   assert_output "True False True"
 }
+
+@test "imperative sentences found in real STE text are not telegraphic" {
+  run python3 "$LINT" "$FX/imperatives.md"
+  run _get "$output" 'd["checks"]["telegraphic_rate"]["value"]'
+  assert_output "0.0"
+}
