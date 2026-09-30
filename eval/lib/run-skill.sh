@@ -28,6 +28,8 @@
 #                      pinned output shape, so it flaps these asserts; verified. Override
 #                      to haiku only for a skill whose asserts don't depend on strict format.)
 #   SKILL_EVAL_TIMEOUT seconds before kill (default: 300)
+#   SKILL_EVAL_PINNED  1 = isolated run (see pinned-args.sh). `make determinism` sets it.
+#   SKILL_EVAL_CLAUDE_MD / SKILL_EVAL_OUTPUT  see pinned-args.sh
 #
 # IMPORTANT: clears CLAUDECODE so a nested `claude` can launch from inside a
 # Claude Code session (claude-agent-sdk-python#573). Without this the child refuses.
@@ -43,6 +45,9 @@ if [[ -z "$PROMPT" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=pinned-args.sh
+source "${ROOT}/eval/lib/pinned-args.sh"
+pinned_claude_args || exit 2
 
 # Parse "/devflow:<name> <args...>" (or "/<name> <args...>") into name + trailing args.
 inv="${PROMPT#/}"          # devflow:resolve-repo <args>
@@ -110,7 +115,7 @@ if [[ "${DEVFLOW_EVAL:-}" == "1" ]]; then
   _stage_skill "$FIX"
   cd "$FIX"
   env CLAUDECODE="" DEVFLOW_EVAL=1 timeout "$TIMEOUT" \
-    claude --model "$MODEL" --print "/${name}${args:+ $args}"
+    claude --model "$MODEL" ${PINNED_ARGS[@]+"${PINNED_ARGS[@]}"} --print "/${name}${args:+ $args}" < /dev/null
 else
   # Read-only mode: run FROM the repo root so context-dependent read-only skills (review's diff,
   # resolve-repo's dirs) see real context. Stage into the repo root; restore any colliding file
@@ -125,5 +130,5 @@ else
   _stage_skill "$ROOT"
   cd "$ROOT"
   env CLAUDECODE="" timeout "$TIMEOUT" \
-    claude --model "$MODEL" --print "/${name}${args:+ $args}"
+    claude --model "$MODEL" ${PINNED_ARGS[@]+"${PINNED_ARGS[@]}"} --print "/${name}${args:+ $args}" < /dev/null
 fi

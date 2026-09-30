@@ -254,6 +254,8 @@ Claude Code 2.1.246. All probes ran in a throwaway git directory with `env CLAUD
 | P0a | `--append-system-prompt-file` is accepted | V | Step 0 | `kestrel-7Q3Z`, `exit=0` |
 | P0b | An ANTHROPIC_API_KEY is available | V | Step 0 | `absent` |
 | P7 | An llm-rubric can be graded by OAuth `claude` | V | Step 5b | rubric 1 pass, rubric 2 fail, each with a parsed reason |
+| P7b | The real `judge.sh` (empty snapshot, pinned flags) grades an llm-rubric | V | p7.yaml with provider `exec: bash eval/lib/judge.sh` | rubric 1 pass, rubric 2 fail, each with a parsed reason |
+| P8 | A pinned run keeps the permissions a skill needs | V | Task 2 smoke `resolve-repo`, pinned vs unpinned | pinned 2/3 (the run could not read `~/dev/aircall`), unpinned 3/3. Cause: `--setting-sources project,local` drops the user `permissions` block (`defaultMode` auto, allow rules). Fix: pinned mode also passes `--settings eval/snapshots/permissions.json`, a copy of only that block. Re-probe: `ls ~/dev/aircall` runs, plugins `[]`, mcp `[]`, 0 hook events. |
 
 Chosen isolation mechanism: **A**, because it passes P1, P2, P3, P4 and P6 with no extra setup.
 Judge provider: **exec judge.sh** (`eval/lib/judge.sh`, OAuth `claude`, haiku), because no API key is present and P7 passes.

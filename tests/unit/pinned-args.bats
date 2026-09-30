@@ -7,7 +7,7 @@ setup() {
   load '../helpers/mocks'
   load '../helpers/assertions'
   SNAP="${BATS_TEST_TMPDIR}/snap.md"; printf '# snap\n' > "$SNAP"
-  unset SKILL_EVAL_PINNED SKILL_EVAL_CLAUDE_MD SKILL_EVAL_OUTPUT
+  unset SKILL_EVAL_PINNED SKILL_EVAL_CLAUDE_MD SKILL_EVAL_OUTPUT SKILL_EVAL_PERMISSIONS
 }
 
 teardown() { _common_teardown; }
@@ -81,4 +81,19 @@ _args() { source "${DEVFLOW_ROOT}/eval/lib/pinned-args.sh"; pinned_claude_args |
 @test "snapshot-claude-md.sh rejects a label with a slash" {
   run bash "${DEVFLOW_ROOT}/eval/lib/snapshot-claude-md.sh" "../x" "$SNAP"
   assert_failure 2
+}
+
+@test "pinned mode passes only the permissions block of the user settings" {
+  printf '{"permissions":{"defaultMode":"auto","allow":["Bash(ls:*)"]},"hooks":{"SessionStart":[]}}\n' > "${BATS_TEST_TMPDIR}/settings.json"
+  SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$SNAP" SKILL_EVAL_PERMISSIONS="${BATS_TEST_TMPDIR}/settings.json" run _args
+  assert_success
+  assert_output --partial "--settings ${DEVFLOW_ROOT}/eval/snapshots/permissions.json"
+  run python3 -c "import json,sys; print(sorted(json.load(open(sys.argv[1]))))" "${DEVFLOW_ROOT}/eval/snapshots/permissions.json"
+  assert_output "['permissions']"
+}
+
+@test "pinned mode adds no settings file when SKILL_EVAL_PERMISSIONS is empty" {
+  SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$SNAP" SKILL_EVAL_PERMISSIONS="" run _args
+  assert_success
+  refute_output --partial "--settings"
 }
