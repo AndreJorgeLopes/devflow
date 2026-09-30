@@ -8,6 +8,7 @@ setup() {
   load '../helpers/assertions'
   SNAP="${BATS_TEST_TMPDIR}/snap.md"; printf '# snap\n' > "$SNAP"
   unset SKILL_EVAL_PINNED SKILL_EVAL_CLAUDE_MD SKILL_EVAL_OUTPUT SKILL_EVAL_PERMISSIONS
+  export SKILL_EVAL_PERMISSIONS_OUT="${BATS_TEST_TMPDIR}/permissions.json"
 }
 
 teardown() { _common_teardown; }
@@ -87,8 +88,8 @@ _args() { source "${DEVFLOW_ROOT}/eval/lib/pinned-args.sh"; pinned_claude_args |
   printf '{"permissions":{"defaultMode":"auto","allow":["Bash(ls:*)"]},"hooks":{"SessionStart":[]}}\n' > "${BATS_TEST_TMPDIR}/settings.json"
   SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$SNAP" SKILL_EVAL_PERMISSIONS="${BATS_TEST_TMPDIR}/settings.json" run _args
   assert_success
-  assert_output --partial "--settings ${DEVFLOW_ROOT}/eval/snapshots/permissions.json"
-  run python3 -c "import json,sys; print(sorted(json.load(open(sys.argv[1]))))" "${DEVFLOW_ROOT}/eval/snapshots/permissions.json"
+  assert_output --partial "--settings ${SKILL_EVAL_PERMISSIONS_OUT}"
+  run python3 -c "import json,sys; print(sorted(json.load(open(sys.argv[1]))))" "${SKILL_EVAL_PERMISSIONS_OUT}"
   assert_output "['permissions']"
 }
 

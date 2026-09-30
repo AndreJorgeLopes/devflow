@@ -12,6 +12,7 @@
 #                                  (default ~/.claude/settings.json; empty = none). Without it the
 #                                  pinned run cannot read outside its cwd, so skills like resolve-repo
 #                                  fail only when pinned. Hooks, plugins and env are NOT copied.
+#   SKILL_EVAL_PERMISSIONS_OUT     where that copy goes (default eval/snapshots/permissions.json)
 # Isolation mechanism chosen by the W0 probes: see "Verification ledger" in docs/specs/ste-writing-style.md.
 _PINNED_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
@@ -26,7 +27,7 @@ pinned_claude_args() {
     PINNED_ARGS+=(--setting-sources project,local --strict-mcp-config --append-system-prompt-file "$md")
     local src="${SKILL_EVAL_PERMISSIONS-$HOME/.claude/settings.json}"
     if [[ -n "$src" && -f "$src" ]]; then
-      local perms="${_PINNED_ROOT}/eval/snapshots/permissions.json"
+      local perms="${SKILL_EVAL_PERMISSIONS_OUT:-${_PINNED_ROOT}/eval/snapshots/permissions.json}"
       mkdir -p "$(dirname "$perms")"
       python3 -c 'import json,sys; json.dump({"permissions": json.load(open(sys.argv[1])).get("permissions", {})}, open(sys.argv[2], "w"))' \
         "$src" "$perms" || { echo "pinned-args: cannot read permissions from $src" >&2; return 2; }
