@@ -13,6 +13,7 @@
 #   LANGFUSE_HOST        e.g. http://localhost:3100
 #   LANGFUSE_PUBLIC_KEY  pk-lf-...
 #   LANGFUSE_SECRET_KEY  sk-lf-...
+#   LANGFUSE_EXTRA_TAGS  optional comma list appended to the trace tags (baseline.sh sets workstream:/variant:)
 #
 # Usage:
 #   npx -y promptfoo@latest eval --output results.json
@@ -53,7 +54,8 @@ for i, r in enumerate(rows):
     tid = f"pf-{skill}-{version}-{int(time.time())}-{i}"
     batch.append({"id": f"e{i}t", "type": "trace-create", "timestamp": now,
                   "body": {"id": tid, "name": f"{skill}: {desc}", "timestamp": now,
-                           "tags": ["devflow-eval", f"skill:{skill}", f"version:{version}", "promptfoo"],
+                           "tags": ["devflow-eval", f"skill:{skill}", f"version:{version}", "promptfoo"]
+                           + [t.strip() for t in os.environ.get("LANGFUSE_EXTRA_TAGS", "").split(",") if t.strip()],
                            "metadata": {"devflow_eval": True, "skill_name": skill},
                            "output": out[:5000]}})
     batch.append({"id": f"e{i}s", "type": "score-create", "timestamp": now,
