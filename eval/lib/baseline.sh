@@ -4,7 +4,7 @@
 # (best effort). A target is a skill name (skills/<name>/determinism.promptfooconfig.yaml) or a
 # path to a promptfoo config (its name is the config's parent directory). No target = all skills.
 #
-# Env: SKILL_EVAL_CLAUDE_MD (snapshot, default current.md), SKILL_EVAL_MODEL, BASELINE_OVERWRITE=1,
+# Env: SKILL_EVAL_CLAUDE_MD (snapshot, default current.md), SKILL_EVAL_MODEL, SKILL_EVAL_TIMEOUT (600), BASELINE_OVERWRITE=1,
 #      EVAL_WORKSTREAM (Langfuse tag, default: the label up to its first '-').
 set -euo pipefail
 label="${1:?usage: baseline.sh <label> [N] [target ...]}"; shift
@@ -24,7 +24,9 @@ if [[ -f "$HOME/.config/zsh/secrets" ]]; then
   source "$HOME/.config/zsh/secrets" 2>/dev/null
   set -e; set +a
 fi
-export PROMPTFOO_DISABLE_DB=true SKILL_EVAL_PINNED=1
+# Pinned like the model id: 300 s (the run-skill.sh default) killed about 1 in 4
+# finish-feature/review runs, while passing runs took up to 242 s.
+export PROMPTFOO_DISABLE_DB=true SKILL_EVAL_PINNED=1 SKILL_EVAL_TIMEOUT="${SKILL_EVAL_TIMEOUT:-600}"
 export LANGFUSE_HOST="${LANGFUSE_HOST:-http://localhost:3100}"
 workstream="${EVAL_WORKSTREAM:-${label%%-*}}"
 
