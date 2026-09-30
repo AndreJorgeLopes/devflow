@@ -238,3 +238,24 @@ A shared rubric file `eval/rubrics/ste.txt` that the doc-producing gates referen
 
 ### Finish
 18. Final N=3 run on all gates, `compare.sh baseline final`, context-load report, open the devflow PR through `/devflow:finish-feature`.
+
+## Verification ledger (W0, 2026-09-30)
+
+Claude Code 2.1.246. All probes ran in a throwaway git directory with `env CLAUDECODE=""`.
+
+| # | Claim | Bucket | Probe | Evidence |
+|---|---|---|---|---|
+| P1 | Pinned run loads only the snapshot | V | Step 2, control + candidate A | control: `PROBE_MARKER: NONE / Line 2: 48151`; pinned: `kestrel-7Q3Z / NONE` |
+| P2 | No user hooks, plugins or MCP servers | V | Step 3, stream-json init + hook events | control: 12 plugins (incl. `caveman`), 44 MCP servers, 53 hook events, `caveman_text` True, `hindsight_text` True; pinned: plugins `[]`, mcp `[]`, 0 hook events, both texts False |
+| P3 | Auth works | V | exit code of Step 2 | `exit=0` (after a CLI `claude auth login`; the CLI session had expired) |
+| P4 | Fired skill visible in stream-json | V | Step 4 | `FIRED {'skill': 'review-document', 'args': 'doc.md'}` |
+| P5 | promptfoo `skill-used` on exec output | V | Step 5 | fail: `Missing required skill(s): review-document. Actual skills: (none)`. The routing eval uses `first-skill.py` + `equals` instead. |
+| P6 | User skills are not loaded | V | Step 3 `user_skill_defuddle` | control `True`, pinned `False`. The pinned run lists 50 slash commands, all built-in (for example `code-review`, `simplify`, `loop`). |
+| P0a | `--append-system-prompt-file` is accepted | V | Step 0 | `kestrel-7Q3Z`, `exit=0` |
+| P0b | An ANTHROPIC_API_KEY is available | V | Step 0 | `absent` |
+| P7 | An llm-rubric can be graded by OAuth `claude` | V | Step 5b | rubric 1 pass, rubric 2 fail, each with a parsed reason |
+
+Chosen isolation mechanism: **A**, because it passes P1, P2, P3, P4 and P6 with no extra setup.
+Judge provider: **exec judge.sh** (`eval/lib/judge.sh`, OAuth `claude`, haiku), because no API key is present and P7 passes.
+Note: in read-only mode the gate runs from the repo root, so the repo's own `CLAUDE.md` still loads. It is the same for every variant, so it does not affect comparisons.
+Note: `claude --print` waits 3 seconds for stdin when stdin is not a terminal. Runners redirect stdin from `/dev/null`.
