@@ -67,55 +67,81 @@ let toSvg = require('excalidraw-to-svg');
 if (toSvg && toSvg.default) toSvg = toSvg.default;
 const { Resvg } = require('@resvg/resvg-js');
 
-// ── normalize bound text: re-center every container-bound label ─────────────────
-// excalidraw-to-svg (via @excalidraw/utils' exportToSvg) renders each text element
-// at its LITERAL x/y and lays its lines out across the text element's OWN height —
-// it does NOT live-recenter bound text inside its container the way the Excalidraw
-// app does. So a hand-authored file whose bound text drifted from its container
-// renders the label off-centre; the classic symptom is a multi-line label riding
-// against the top edge (verticalAlign "top", or a height that doesn't match the
-// line count). This pass recomputes each bound text's box from its container so
-// labels center reliably and font-metric-independently: text-anchor=middle handles
-// horizontal centering, while an exact line-block height + a centered y handles
-// vertical. It is a no-op on diagrams that were already correct.
+// ── normalize text: supply the legacy `baseline`, re-center bound labels ────────
+// Two separate corrections, both applied before handing the scene to exportToSvg.
 //
-// It only RE-POSITIONS the text; it never grows the container. Growing a box would
-// move its edge away from any bound arrow and visually disconnect it, so when a
-// label is taller than its box we warn instead of resizing.
-function normalizeBoundText(json) {
+// 1) `baseline`. @excalidraw/utils 0.1.2 lays each line of a text element out at
+//    `(i + 1) * (height / lines) - (height - element.baseline)`. `baseline` is a legacy
+//    element field (distance from the text block's top to the LAST line's baseline) that
+//    modern Excalidraw no longer writes, so the expression evaluates to NaN and every
+//    line is emitted as y="NaN". Renderers clamp that to 0, which parks every line on the
+//    element's own origin: single-line text looks plausible by accident, multi-line text
+//    overprints all its lines on one another. Computing `baseline` here restores real
+//    per-line spacing AND makes `y` mean what the Excalidraw format says it means (the top
+//    of the text block), for bound and standalone text alike. Files hand-authored with a
+//    `baseline` of their own render today, so this deliberately OVERWRITES it: a computed
+//    value keeps mixed-provenance scenes centered consistently instead of honouring one
+//    author's metrics in one box and the app's in the next.
+//
+// 2) Bound-label centering. exportToSvg renders each text element at its LITERAL x/y and
+//    lays its lines out across the text element's OWN height — it does NOT live-recenter
+//    bound text inside its container the way the Excalidraw app does. So a hand-authored
+//    file whose bound text drifted from its container renders the label off-centre. This
+//    pass recomputes each bound text's box from its container so labels center reliably
+//    and font-metric-independently: text-anchor=middle handles horizontal centering, while
+//    an exact line-block height + a centered y handles vertical. It is a no-op on diagrams
+//    that were already correct.
+//
+//    It only RE-POSITIONS the text; it never grows the container. Growing a box would
+//    move its edge away from any bound arrow and visually disconnect it, so when a label
+//    is taller than its box we warn instead of resizing.
+
+// Fraction of fontSize from a line box's text top to its baseline, i.e. the font's ascent
+// ratio. Measured against rendered PNGs across fontSize 12-28 and lineHeight 1.0/1.25,
+// using the system font resvg actually resolves for "Virgil, Segoe UI Emoji" (a Helvetica/
+// Arial-class fallback on a machine without Virgil installed), not Virgil itself.
+const ASCENT_RATIO = 0.8;
+
+function normalizeText(json) {
   const els = Array.isArray(json.elements) ? json.elements : [];
   const byId = new Map(els.map((e) => [e.id, e]));
   const CONTAINERS = new Set(['rectangle', 'ellipse', 'diamond']);
   for (const t of els) {
-    if (!t || t.type !== 'text' || !t.containerId) continue;
-    const c = byId.get(t.containerId);
-    if (!c || !CONTAINERS.has(c.type)) continue;
+    if (!t || t.type !== 'text' || t.isDeleted) continue;
     const fontSize = t.fontSize || 16;
     const lineHeight = t.lineHeight || 1.25;
-    const str = (t.originalText != null ? t.originalText : t.text) || '';
-    const lines = String(str).split('\n').length;
-    const blockH = lines * fontSize * lineHeight;
-    // Horizontal: full-width text box + text-anchor=middle centers font-independently.
-    // Vertical: @excalidraw/utils' exportToSvg does NOT vertically center bound text
-    // the way the live app does — empirically the glyph block drifts UP by half a
-    // line per extra line (≈ fontSize*lineHeight/2 each). The naive
-    // `c.y + (c.height - blockH)/2` is therefore wrong by ~blockH/2 (tall labels
-    // overflow the top). The y below was reverse-engineered by measuring rendered
-    // baselines: box-centre, plus a per-line correction, minus an ascent/optical
-    // fudge (~0.45*fontSize). Verified centered across font sizes × line counts.
-    t.textAlign = t.textAlign || 'center';
-    t.verticalAlign = 'middle';
-    t.x = c.x;
-    t.width = c.width;
-    t.height = blockH;
-    t.y = c.y + c.height / 2 + ((lines - 1) * fontSize * lineHeight) / 2 - 0.75 * fontSize + 2;
-    if (blockH > c.height + 0.5) {
-      origError(
-        `excalidraw-export: WARN label "${String(str).replace(/\n/g, ' ').slice(0, 40)}" ` +
-        `is ${Math.round(blockH)}px tall but its box (${c.id}) is only ${c.height}px — ` +
-        `text will overflow; enlarge the box in the source.`
-      );
+    // exportToSvg splits `text`, so the line count MUST come from `text` too: Excalidraw
+    // stores the wrap-applied string there and the unwrapped one in `originalText`, and a
+    // count taken from the wrong one makes the height disagree with the renderer's split.
+    const str = (t.text != null && t.text !== '' ? t.text : t.originalText) || '';
+    const lines = String(str).replace(/\r\n?/g, '\n').split('\n').length;
+    const lineBox = fontSize * lineHeight;
+    const blockH = lines * lineBox;
+
+    const c = t.containerId ? byId.get(t.containerId) : null;
+    if (c && CONTAINERS.has(c.type)) {
+      t.textAlign = t.textAlign || 'center';
+      t.verticalAlign = 'middle';
+      t.x = c.x;
+      t.width = c.width;
+      t.height = blockH;
+      t.y = c.y + (c.height - blockH) / 2;
+      if (blockH > c.height + 0.5) {
+        origError(
+          `excalidraw-export: WARN label "${String(str).replace(/\n/g, ' ').slice(0, 40)}" ` +
+          `is ${Math.round(blockH)}px tall but its box (${c.id}) is only ${c.height}px — ` +
+          `text will overflow; enlarge the box in the source.`
+        );
+      }
+    } else {
+      // Standalone text keeps its authored x/y. Only its height has to match the line
+      // count, so the per-line advance (height / lines) comes out right.
+      t.height = blockH;
     }
+
+    // Last line's baseline, measured from the block top. Earlier lines are derived from
+    // it by exportToSvg, one `height / lines` step apart each.
+    t.baseline = (lines - 1) * lineBox + fontSize * ((lineHeight - 1) / 2 + ASCENT_RATIO);
   }
 }
 
@@ -125,8 +151,8 @@ function normalizeBoundText(json) {
     throw new Error(`not a valid .excalidraw file (missing elements[]): ${inputPath}`);
   }
 
-  // Re-center every container-bound label before rendering (see normalizeBoundText).
-  normalizeBoundText(json);
+  // Supply `baseline` and re-center container-bound labels (see normalizeText).
+  normalizeText(json);
 
   // Background: explicit --bg wins, else the file's own canvas colour (so dark-mode
   // diagrams render on their dark canvas instead of a forced white sheet), else white.
@@ -146,7 +172,30 @@ function normalizeBoundText(json) {
     if (t && fs.existsSync(path.join(t, REL))) { base = t; break; }
   }
   if (!base) {
-    throw new Error('cannot locate @excalidraw/utils dist bundle; reinstall: npm i -g excalidraw-to-svg');
+    // Distinguish "not installed" from "installed, but the ESM layout". @excalidraw/utils
+    // 0.1.4+ is "type": "module" and ships dist/prod/index.js instead of the flat UMD
+    // bundle. excalidraw-to-svg injects that file as a classic <script> into jsdom, so the
+    // ESM build cannot be loaded at all (renaming it to the old filename just moves the
+    // failure to a later "svg was not created after expected period"). devflow pins 0.1.2
+    // in lib/render-deps.sh — EXCAL_UTILS_PIN is the source of truth, and the two version
+    // literals in the messages below are copies of it.
+    const ESM_REL = 'node_modules/@excalidraw/utils/dist/prod/index.js';
+    const PKG_REL = 'node_modules/@excalidraw/utils/package.json';
+    for (const t of [path.dirname(gm), path.join(gm, 'excalidraw-to-svg')]) {
+      if (!t || !fs.existsSync(path.join(t, ESM_REL))) continue;
+      let ver = 'unknown';
+      try { ver = JSON.parse(fs.readFileSync(path.join(t, PKG_REL), 'utf8')).version || ver; } catch (_) {}
+      throw new Error(
+        `@excalidraw/utils ${ver} at ${path.join(t, 'node_modules/@excalidraw/utils')} ships the ` +
+        'ESM layout (dist/prod/index.js); this pipeline needs the UMD bundle from 0.1.2. ' +
+        `Repin it: npm install --prefix ${JSON.stringify(t)} @excalidraw/utils@0.1.2`
+      );
+    }
+    throw new Error(
+      `cannot locate ${REL} under ${gm || '(EXCAL_NODE_MODULES unset)'} — ` +
+      'the render deps are missing or incomplete; re-run the render so devflow reprovisions ' +
+      '~/.devflow/render-deps (lib/render-deps.sh), or delete that cache and retry.'
+    );
   }
   process.chdir(base);
 
