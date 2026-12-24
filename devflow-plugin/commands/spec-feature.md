@@ -123,7 +123,7 @@ You are speccing a new feature. This command enforces a structured planning proc
    - `--phase spec`
    - `--next-phase plan`
 
-   The handoff skill commits the spec doc to the branch (durable across worktree removal; the local `.devflow/state/<branch>/spec.md` frozen-state file is NOT committed), gates on a one-click `AskUserQuestion`, then spawns a new Claude Desktop session via `mcp__ccd_session__spawn_task` titled `[<TICKET>] [MR#<N>] Plan` (visible in the sidebar). That spawned session starts cold in a fresh throwaway worktree (NOT on the feature branch — `spawn_task` always forks off the default branch); its initial prompt leads with `/devflow:writing-plans` and embeds the self-contained `devflow handoff context` block (feature branch/worktree + relative spec path + recovery commands) that the wrapper's Step 0 consumes to re-establish the feature worktree before reading the spec.
+   The handoff preserves the local spec and worktree, gates on any required user approval, and starts a new session through the available runtime. Its prompt carries the worktree, branch, and spec path to `/devflow:writing-plans`. The worktree must remain in place because local files may be uncommitted.
 
    Do NOT auto-invoke `writing-plans` from this skill — context cleanup is the explicit boundary.
 
