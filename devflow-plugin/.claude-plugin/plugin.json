@@ -41,6 +41,8 @@
     "./skills/readable-doc",
     "./skills/readable-doc-spike",
     "./skills/orchestrate-epic",
-    "./skills/fast-feature"
+    "./skills/fast-feature",
+    "./skills/writing-for-agents",
+    "./skills/orwell-writing"
   ]
 }

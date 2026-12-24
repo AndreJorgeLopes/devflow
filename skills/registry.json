@@ -267,6 +267,18 @@
         "gh",
         "glab"
       ]
+    },
+    {
+      "name": "writing-for-agents",
+      "description": "Write and prune documents that agents read (skills, CLAUDE.md); vendored from mattpocock/skills",
+      "category": "writing",
+      "layer": 4
+    },
+    {
+      "name": "orwell-writing",
+      "description": "Draft and revise human-facing prose (Orwell rules + STE baseline); vendored from tamdogood/builder-essential-skills",
+      "category": "writing",
+      "layer": 4
     }
   ]
 }
