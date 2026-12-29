@@ -136,11 +136,15 @@ check_version_consistency() {
   fi
 
   # Check command description badges
-  local cmd_file
-  for cmd_file in "$proj"/devflow-plugin/commands/*.md; do
+  local cmd_file frontend="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/command-frontmatter.rb"
+  for cmd_file in "$proj"/devflow-plugin/commands/*.md "$proj"/devflow-plugin/flows/*/commands/*.md; do
     [[ -f "$cmd_file" ]] || continue
     local badge_ver
-    badge_ver="$(grep -oE '^description: \[[0-9]+\.[0-9]+\.[0-9]+\]' "$cmd_file" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)"
+    if ! badge_ver="$(ruby "$frontend" badge "$cmd_file")"; then
+      echo "ERROR: invalid frontmatter in $cmd_file" >&2
+      mismatches=$((mismatches + 1))
+      continue
+    fi
     if [[ -n "$badge_ver" ]] && [[ "$badge_ver" != "$makefile_version" ]]; then
       echo "MISMATCH: $(basename "$cmd_file") badge has $badge_ver (expected $makefile_version)" >&2
       mismatches=$((mismatches + 1))

@@ -160,7 +160,7 @@ EOF
 EOF
   cat > "$proj/devflow-plugin/commands/test.md" <<'EOF'
 ---
-description: [devflow v1.2.3] Test command
+description: "[1.2.3] Test command"
 ---
 EOF
 

@@ -127,6 +127,10 @@ jobs:
           echo "Bump type: ${{ steps.bump.outputs.bump_type }}"
           cat /tmp/release-notes.md
 
+      - name: Install plugin build dependencies
+        if: steps.bump.outputs.skip != 'true' && inputs.dry_run != true
+        run: sudo apt-get update && sudo apt-get install -y jq ruby
+
       - name: Bump versions, build, and release
         if: steps.bump.outputs.skip != 'true' && inputs.dry_run != true
         env:

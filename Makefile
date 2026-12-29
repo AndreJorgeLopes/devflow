@@ -56,8 +56,8 @@ test: skills-check flows-check ## Run smoke tests
 	fi
 	@echo "=== done ==="
 
-test-unit: ## Run unit tests (bats)
-	@bats tests/unit/
+test-unit: ## Run unit tests and command frontmatter regressions
+	@bats tests/unit/ tests/integration/command-frontmatter.bats
 
 skills-sync: ## Regenerate plugin skill/command copies + flows from repo-root skills/ (the source of truth)
 	@bash scripts/build-skills.sh

@@ -138,6 +138,13 @@ _semver_bump() {
 bump_all_versions() {
   local new_version="$1"
   local proj="${2:-.}"
+  local cmd_file frontend="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/command-frontmatter.rb"
+
+  # Validate every command before changing any version file.
+  for cmd_file in "$proj"/devflow-plugin/commands/*.md "$proj"/devflow-plugin/flows/*/commands/*.md; do
+    [[ -f "$cmd_file" ]] || continue
+    ruby "$frontend" badge "$cmd_file" >/dev/null || return 1
+  done
 
   # Portable sed -i wrapper (works on both macOS and GNU/Linux)
   _sed_inplace() {
@@ -165,11 +172,10 @@ bump_all_versions() {
     _sed_inplace "s/\"version\": \"[^\"]*\"/\"version\": \"${new_version}\"/" "$proj/devflow-plugin/.claude-plugin/marketplace.json"
   fi
 
-  # Command description badges: [X.Y.Z] prepended to the description: line
-  local cmd_file
-  for cmd_file in "$proj"/devflow-plugin/commands/*.md; do
+  # Command and flow badges are parsed inside verified frontmatter only.
+  for cmd_file in "$proj"/devflow-plugin/commands/*.md "$proj"/devflow-plugin/flows/*/commands/*.md; do
     [[ -f "$cmd_file" ]] || continue
-    _sed_inplace "s/^description: \[[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\] /description: [${new_version}] /" "$cmd_file"
+    ruby "$frontend" bump "$cmd_file" "$new_version" > "${cmd_file}.tmp" && mv "${cmd_file}.tmp" "$cmd_file" || return 1
   done
 
   # Flow mini-plugin plugin.json files (generated). Empty glob stays literal, so the
@@ -178,12 +184,6 @@ bump_all_versions() {
   for flow_pj in "$proj"/devflow-plugin/flows/*/.claude-plugin/plugin.json; do
     [[ -f "$flow_pj" ]] || continue
     _sed_inplace "s/\"version\": \"[^\"]*\"/\"version\": \"${new_version}\"/" "$flow_pj"
-  done
-
-  # Flow command description badges
-  for cmd_file in "$proj"/devflow-plugin/flows/*/commands/*.md; do
-    [[ -f "$cmd_file" ]] || continue
-    _sed_inplace "s/^description: \[[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\] /description: [${new_version}] /" "$cmd_file"
   done
 
   echo "All version files updated to ${new_version}"

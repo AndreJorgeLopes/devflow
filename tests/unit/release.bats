@@ -179,7 +179,7 @@ PJ
 MJ
   cat > "$proj/devflow-plugin/commands/test-cmd.md" <<'CMD'
 ---
-description: [0.1.0] Test command
+description: "[0.1.0] Test command"
 ---
 CMD
 

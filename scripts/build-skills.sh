@@ -7,9 +7,7 @@
 #   - devflow-plugin/commands/<name>.md SKILL.md with the frontmatter rewritten to command form
 # `make flows` then regenerates devflow-plugin/flows/** from devflow-plugin/{commands,skills}.
 #
-# Command frontmatter transform (all 28 skills are uniform: name + single-line description):
-#   SKILL.md:  ---\nname: X\ndescription: Y\n---\n<body>
-#   command:   ---\ndescription: [VERSION] Y\n---\n<body>   (VERSION from plugin.json)
+# Command descriptions contain the version badge and are serialized as YAML strings.
 #
 # Dev-only files kept at repo root but NOT shipped in the plugin: eval bench fixtures.
 set -euo pipefail
@@ -23,6 +21,7 @@ PLUGIN_SKILLS="${OUT}/skills"
 PLUGIN_CMDS="${OUT}/commands"
 
 command -v jq >/dev/null 2>&1 || { echo "build-skills: jq is required" >&2; exit 1; }
+command -v ruby >/dev/null 2>&1 || { echo "build-skills: ruby is required (brew install ruby, apt install ruby, or pacman -S ruby)" >&2; exit 1; }
 [[ -d "$SRC" ]] || { echo "build-skills: missing $SRC" >&2; exit 1; }
 
 # VERSION always comes from the real plugin manifest, even when rendering to a temp OUT.
@@ -60,23 +59,13 @@ for skdir in "$SRC"/*/; do
   src_skill="${skdir}SKILL.md"
   [[ -f "$src_skill" ]] || { echo "build-skills: ${n}/ has no SKILL.md — skipping" >&2; continue; }
 
-  # Fail loud if the frontmatter is not valid YAML. A single unquoted ': ' in the
-  # description (e.g. "...diagrams: base...") silently breaks the whole block, so the
-  # skill's description will not load and tessl review reports frontmatter_valid FAILED.
-  # Validate with a real YAML parser (UTF-8-safe for emoji/small-caps). Skip if no ruby.
-  if command -v ruby >/dev/null 2>&1; then
-    if ! fm_err="$(ruby -ryaml -e 'YAML.safe_load(File.read(ARGV[0], encoding: "UTF-8").split(/^---\s*$/)[1])' "$src_skill" 2>&1)"; then
-      echo "build-skills: ${n}/SKILL.md has INVALID YAML frontmatter (usual cause: an unquoted ': ' in the description). Fix it:" >&2
-      echo "$fm_err" | sed 's/^/    /' >&2
-      exit 1
-    fi
+  # Parse and serialize before replacing either generated copy.
+  out_cmd="${PLUGIN_CMDS}/${n}.md"
+  if ! ruby "${ROOT}/lib/command-frontmatter.rb" generate "$src_skill" "$VERSION" > "${out_cmd}.tmp"; then
+    rm -f "${out_cmd}.tmp"
+    exit 1
   fi
-
-  # Fail loud if the frontmatter carries keys beyond name/description: the command
-  # transform (2b) only preserves the description, so any extra key (e.g. allowed-tools)
-  # would be silently dropped. Force a conscious update of this generator instead.
-  extra_keys="$(awk 'BEGIN{n=0} /^---[[:space:]]*$/{n++; if(n>=2)exit; next} n==1 && /^[a-zA-Z_-]+:/{k=$0; sub(/:.*/,"",k); if(k!="name"&&k!="description") print k}' "$src_skill")"
-  [[ -z "$extra_keys" ]] || { echo "build-skills: ${n}/SKILL.md has unsupported frontmatter key(s): $(echo $extra_keys) — update scripts/build-skills.sh to carry them into the command form before adding them" >&2; exit 1; }
+  mv "${out_cmd}.tmp" "$out_cmd"
 
   # 2a. Plugin skill dir: fresh byte copy of the source minus dev-only files.
   out_skdir="${PLUGIN_SKILLS}/${n}"
@@ -88,19 +77,6 @@ for skdir in "$SRC"/*/; do
   while IFS= read -r f; do
     _is_dev_only "$f" && rm -f "$f"
   done < <(find "$out_skdir" -type f)
-
-  # 2b. Command file: rewrite frontmatter to command form, keep the body verbatim.
-  desc="$(awk 'BEGIN{n=0} /^---[[:space:]]*$/{n++; next} n==1 && sub(/^description:[[:space:]]*/,""){print; exit}' "$src_skill")"
-  [[ -n "$desc" ]] || { echo "build-skills: ${n}/SKILL.md has no description in frontmatter" >&2; exit 1; }
-
-  out_cmd="${PLUGIN_CMDS}/${n}.md"
-  {
-    printf -- '---\n'
-    printf 'description: [%s] %s\n' "$VERSION" "$desc"
-    printf -- '---\n'
-    # Body = everything after the closing --- of the frontmatter block, verbatim.
-    awk 'BEGIN{n=0} /^---[[:space:]]*$/{n++; if(n==2){body=1; next}} body{print}' "$src_skill"
-  } > "$out_cmd"
 
   echo "built skill: ${n}"
 done
