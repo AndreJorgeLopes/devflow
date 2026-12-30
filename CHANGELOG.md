@@ -1,3 +1,10 @@
+## v0.30.1 — 2026-12-30
+
+### Fixes
+- fix: generate valid YAML command descriptions (#98)
+
+---
+
 ## v0.30.0 — 2026-11-16
 
 ### Features
