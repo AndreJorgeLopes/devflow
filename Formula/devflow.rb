@@ -7,6 +7,8 @@ class Devflow < Formula
   sha256 "80137323e97dc73c86c83572e0bb7c3abe425511d24a29ea3de55faa3341732e"
 
   depends_on "git"
+  depends_on "jq"
+  depends_on "ruby"
   depends_on "tmux"
 
   def install

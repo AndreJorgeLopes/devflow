@@ -17,7 +17,7 @@ jobs:
         with:
           submodules: recursive   # tests/lib/bats-support + bats-assert
       - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y bats jq
+        run: sudo apt-get update && sudo apt-get install -y bats jq ruby
       - name: Drift gate + smoke (skills-check, flows-check)
         run: make test
       - name: Unit tests

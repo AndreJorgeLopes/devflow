@@ -113,15 +113,9 @@ if [[ "$MODE" == "check" ]]; then
   exit 1
 fi
 
-# ── Fold misplaced edits back into the source ──
+# ── Validate and stage every fold before changing the source ──
 echo ""
-_desc_from_cmd() {
-  awk 'BEGIN{n=0} /^---[[:space:]]*$/{n++; next} n==1 && sub(/^description:[[:space:]]*/,""){sub(/^\[[0-9]+\.[0-9]+\.[0-9]+\][[:space:]]*/,""); print; exit}' "$1"
-}
-_body_after_fm() {
-  awk 'BEGIN{n=0} /^---[[:space:]]*$/{n++; if(n==2){b=1; next}} b{print}' "$1"
-}
-
+mkdir -p "$tmp/fold"
 for n in $misplaced; do
   cmd_ch=false; skl_ch=false
   _changed_under "devflow-plugin/commands/${n}.md" && cmd_ch=true
@@ -138,43 +132,37 @@ for n in $misplaced; do
       [[ -n "$p" ]] || continue
       case "$p" in devflow-plugin/skills/"$n"/*) : ;; *) continue ;; esac
       rel="${p#devflow-plugin/skills/$n/}"
-      mkdir -p "$(dirname "skills/${n}/${rel}")"
-      cp "$p" "skills/${n}/${rel}"
-      echo "  ↩ folded ${p} -> skills/${n}/${rel}"
+      mkdir -p "$(dirname "$tmp/fold/${n}/${rel}")"
+      cp "$p" "$tmp/fold/${n}/${rel}"
     done <<< "$changed"
+    if [[ -f "$tmp/fold/$n/SKILL.md" ]] && ! ruby lib/command-frontmatter.rb generate "$tmp/fold/$n/SKILL.md" validation >/dev/null; then
+      echo "  ! ${n}: could not parse plugin skill; refusing to fold."
+      ambiguous="$ambiguous $n"
+    fi
   fi
 
   if $cmd_ch; then
-    cmd="devflow-plugin/commands/${n}.md"; src="skills/${n}/SKILL.md"
-    # Parse BEFORE writing. A malformed hand-edit (dropped closing '---' fence, or a
-    # missing/typo'd description key) would otherwise parse to empty and overwrite the
-    # source with a frontmatter-only stub — the exact data loss this guard exists to prevent.
-    new_desc="$(_desc_from_cmd "$cmd")"
-    if [[ -z "$new_desc" || -z "$(_body_after_fm "$cmd")" ]]; then
-      echo "  ! ${n}: could not parse ${cmd} (empty description or body — malformed frontmatter?); refusing to fold."
+    cmd="devflow-plugin/commands/${n}.md"
+    mkdir -p "$tmp/fold/$n"
+    if ! ruby lib/command-frontmatter.rb reverse "$cmd" "$n" > "$tmp/fold/$n/SKILL.md" || ! ruby lib/command-frontmatter.rb generate "$tmp/fold/$n/SKILL.md" validation >/dev/null; then
+      echo "  ! ${n}: could not parse ${cmd}; refusing to fold."
       ambiguous="$ambiguous $n"
       continue
     fi
-    {
-      printf -- '---\n'
-      printf 'name: %s\n' "$n"
-      printf 'description: %s\n' "$new_desc"
-      printf -- '---\n'
-      _body_after_fm "$cmd"   # stream body verbatim (preserves exact trailing bytes)
-    } > "$src"
-    echo "  ↩ folded ${cmd} -> ${src} (name preserved; description + body taken from command)"
   fi
 done
 
+if [[ -n "$(echo "$ambiguous" | xargs 2>/dev/null || true)" ]]; then
+  echo ""
+  echo "skills-guard: NOT auto-resolved:${ambiguous}"
+  echo "Resolve the edits before running 'make skills-sync'."
+  exit 1
+fi
+
+cp -R "$tmp/fold/." skills/
+echo "skills-guard: folded generated edits into skills/."
 echo ""
 echo "skills-guard: regenerating all generated copies from source..."
 bash scripts/build-skills.sh >/dev/null
 bash scripts/build-flows.sh >/dev/null
 echo "skills-guard: done. Review 'git diff skills/' then re-stage."
-
-if [[ -n "$(echo "$ambiguous" | xargs 2>/dev/null || true)" ]]; then
-  echo ""
-  echo "skills-guard: NOT auto-resolved:${ambiguous}"
-  echo "Put the authoritative version in skills/<name>/SKILL.md, then run 'make skills-sync'."
-  exit 1
-fi
