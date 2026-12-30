@@ -31,6 +31,7 @@
 #                      a skill whose asserts don't depend on strict format.)
 #   SKILL_EVAL_TIMEOUT seconds before kill (default: 300)
 #   SKILL_EVAL_PINNED  1 = isolated run (see pinned-args.sh). `make determinism` sets it.
+#   SKILL_EVAL_SKILL_DIR  run a skill from this directory (it holds SKILL.md) instead of the repo's
 #   SKILL_EVAL_CLAUDE_MD / SKILL_EVAL_OUTPUT  see pinned-args.sh
 #
 # IMPORTANT: clears CLAUDECODE so a nested `claude` can launch from inside a
@@ -59,6 +60,11 @@ args=""
 [[ "$inv" == *" "* ]] && args="${inv#* }"   # everything after the command name
 
 src_cmd="${ROOT}/devflow-plugin/commands/${name}.md"
+src_skill="${ROOT}/skills/${name}"
+if [[ -n "${SKILL_EVAL_SKILL_DIR:-}" ]]; then
+  src_skill="$SKILL_EVAL_SKILL_DIR"
+  src_cmd="${src_skill}/SKILL.md"
+fi
 if [[ ! -f "$src_cmd" ]]; then
   echo "run-skill.sh: no local command for '${name}' at ${src_cmd} (run 'make skills-sync'?)" >&2
   exit 2
@@ -107,8 +113,8 @@ _stage_skill() {
   [[ -e "$cmd_dst" ]] && cp -R "$cmd_dst" "${BK}/cmd"
   [[ -e "$skl_dst" ]] && cp -R "$skl_dst" "${BK}/skl"
   cp "$src_cmd" "$cmd_dst"
-  if [[ -d "${ROOT}/skills/${name}" ]]; then
-    rm -rf "$skl_dst"; cp -R "${ROOT}/skills/${name}" "$skl_dst"
+  if [[ -d "$src_skill" ]]; then
+    rm -rf "$skl_dst"; cp -R "$src_skill" "$skl_dst"
     rm -f "${skl_dst}/determinism.promptfooconfig.yaml" "${skl_dst}/eval-run.sh"
   fi
   STAGE_CMD_DST="$cmd_dst"; STAGE_SKL_DST="$skl_dst"
