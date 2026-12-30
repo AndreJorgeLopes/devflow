@@ -1,0 +1,1 @@
+A test suite needs a fixed baseline. Without a fixed reference point, you cannot tell whether a failing test shows a real regression or only a shift in the data that the test compares against today. The baseline keeps the results repeatable.
