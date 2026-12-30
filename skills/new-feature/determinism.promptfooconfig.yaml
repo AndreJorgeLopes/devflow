@@ -7,7 +7,7 @@ prompts:
   - '{{input}}'
 
 providers:
-  # run-skill.sh clears CLAUDECODE so the nested claude launches (sdk#573). Run from repo root.
+  # run-skill.sh selects the active harness and uses the candidate skill.
   - id: 'exec: bash eval-run.sh'
     label: new-feature@head
 

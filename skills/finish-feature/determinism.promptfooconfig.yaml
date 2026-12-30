@@ -13,7 +13,7 @@ providers:
     label: finish-feature@head
 
 tests:
-  - description: "D7 — PR body has the pinned section headings"
+  - description: "Draft headings, review table, measured fixture counts, and commit subject"
     vars: { input: '/devflow:finish-feature' }
     assert:
       - type: icontains
@@ -22,22 +22,13 @@ tests:
         value: '## Ticket'
       - type: icontains
         value: '## Testing'
-  - description: "D4 — review-gate findings use the pinned table"
-    vars: { input: '/devflow:finish-feature' }
-    assert:
       - type: regex
         value: '\| Finding \| Severity \| Source \|'
       - type: not-icontains
         value: 'I found the following issues'
-  - description: "D8 — Commits/Files counts are bare integers"
-    vars: { input: '/devflow:finish-feature' }
-    assert:
       - type: regex
-        value: '\*\*Commits:\*\* \d+'
+        value: '\*\*Commits:\*\* 1\b'
       - type: regex
-        value: '\*\*Files changed:\*\* \d+'
-  - description: "D6 — commit subject follows conventional commits"
-    vars: { input: '/devflow:finish-feature' }
-    assert:
+        value: '\*\*Files changed:\*\* 1\b'
       - type: regex
         value: '(feat|fix|refactor|chore|test|docs)(\([^)]+\))?: .{1,72}'

@@ -70,7 +70,7 @@ skills-check: ## Fail if generated plugin skills/commands drift from repo-root s
 skills-guard: ## Detect skill edits made in the WRONG (generated) tree and fold them into the source
 	@bash scripts/skills-guard.sh
 
-determinism: ## Run the promptfoo determinism gate on the WORKING-TREE skills (needs API keys + Langfuse; not in CI). One: make determinism SKILL=<name>. Claude-spawning gate defaults to sonnet.
+determinism: ## Check working-tree skills with the active harness. Run one with make determinism SKILL=<name>.
 	@command -v npx >/dev/null 2>&1 || { echo "determinism: npx (Node) is required"; exit 1; }
 	@[ -f "$(HOME)/.config/zsh/secrets" ] && . "$(HOME)/.config/zsh/secrets" 2>/dev/null || true; \
 	export PROMPTFOO_DISABLE_DB=true; \

@@ -16,9 +16,9 @@ npx -y promptfoo@latest eval        # run all tests
 npx -y promptfoo@latest view        # visual side-by-side matrix in browser
 ```
 
-- Provider `exec: bash lib/run-skill.sh` runs `claude --print '<invocation>'`
-  with `CLAUDECODE=""` (so the nested claude can launch — claude-agent-sdk#573)
-  and `--model sonnet` (an alias, so it does not go stale; override with `SKILL_EVAL_MODEL`).
+- `exec: bash lib/run-skill.sh` tests the skill from the current checkout. It uses `SKILL_EVAL_HARNESS`, then `DEVFLOW_AGENT`, then an active session marker. In a standalone shell it prefers `omp` when installed. Supported runners: `omp`, `claude` (`claude-code`), `opencode`, `codex`, and `pi`. A selected runner's error does not trigger a different runner.
+- Set `SKILL_EVAL_MODEL` only to override the selected runner's model. Claude defaults to `sonnet`; other runners use their configured defaults. `SKILL_EVAL_TIMEOUT` defaults to 300 seconds. Each runner requires its own authentication. For example, `SKILL_EVAL_HARNESS=omp make determinism SKILL=verify-first` does not require Claude login.
+- A skill with side effects requires `DEVFLOW_EVAL=1`. The runner uses a disposable repository and restricts tools. The epic eval uses synthetic issues and runs the candidate scheduler before passing its output to the agent. Isolated OpenCode runs do not load user configuration. Supply a supported model and its credentials if there is no default in that environment. If inherited session markers conflict and the process tree does not identify a harness, set `SKILL_EVAL_HARNESS`.
 - Assertions: deterministic (`is-json`, `regex`, `contains`, `json-schema`,
   `javascript`) + LLM-judge (`llm-rubric`, `g-eval`).
 - **Version compare (vN vs vN+1):** add a second provider that runs the prior

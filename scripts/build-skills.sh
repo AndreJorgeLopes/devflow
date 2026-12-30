@@ -33,7 +33,7 @@ VERSION="$(jq -r .version "${ROOT}/devflow-plugin/.claude-plugin/plugin.json")"
 _is_dev_only() {
   case "$(basename "$1")" in
     determinism.promptfooconfig.yaml) return 0 ;;
-    eval-run.sh) return 0 ;;
+    eval-run.sh|eval-fixture.sh) return 0 ;;
     *) return 1 ;;
   esac
 }

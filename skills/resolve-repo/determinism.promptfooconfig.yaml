@@ -1,7 +1,7 @@
 # resolve-repo determinism assertions (Axis B — pin output shape).
 # Run from repo root: npx -y promptfoo@latest eval -c skills/resolve-repo/determinism.promptfooconfig.yaml
 # Asserts D6 (Repo Match Results block) + D9 (Resolved Repository block) + D1 (platform enum).
-# run-skill.sh clears CLAUDECODE so the nested claude launches (sdk#573).
+# run-skill.sh selects the active harness and uses the candidate skill.
 description: resolve-repo determinism assertions
 
 prompts:
