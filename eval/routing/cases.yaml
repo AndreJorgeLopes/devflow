@@ -1,0 +1,409 @@
+# Routing eval cases for the 35 skills under skills/.
+# Each case sends vars.prompt to Claude with all skills staged and checks which
+# skill fires first (the bare skill directory name, or "none").
+
+# architecture-decision
+- description: "route: architecture-decision <- ADR for DynamoDB streams decision"
+  vars: { prompt: "We decided to go with DynamoDB streams instead of polling for the invoice sync job. Can you write up a proper decision record with the alternatives we rejected and file it away?" }
+  assert: [{type: equals, value: architecture-decision}]
+- description: "route: architecture-decision <- record custom-usernames flag choice"
+  vars: { prompt: "We settled on using a single global feature flag instead of per-company rules for the new custom-usernames rollout, write that decision down with the reasoning." }
+  assert: [{type: equals, value: architecture-decision}]
+- description: "near-miss: a discovered DB connection pool cap must not fire architecture-decision"
+  vars: { prompt: "Just found out the staging DB connection pool caps out at 20 connections, way lower than I assumed, remember that for next time." }
+  assert: [{type: not-equals, value: architecture-decision}]
+
+# best-roi-task
+- description: "route: best-roi-task <- best ROI ticket under epic PROJ-3548"
+  vars: { prompt: "Look at epic PROJ-3548 in Jira and tell me which unassigned To Do ticket gives the most story points for the least amount of work." }
+  assert: [{type: equals, value: best-roi-task}]
+- description: "route: best-roi-task <- biggest win for smallest lift under PROJ-3900"
+  vars: { prompt: "Which unassigned ticket under PROJ-3900 would give us the biggest win for the smallest lift?" }
+  assert: [{type: equals, value: best-roi-task}]
+- description: "near-miss: reprioritizing a task must not fire best-roi-task"
+  vars: { prompt: "Bump FEAT-context-compaction-skill up to P1 and move it into the right priority folder." }
+  assert: [{type: not-equals, value: best-roi-task}]
+
+# brainstorming
+- description: "route: brainstorming <- explore snooze-conversation idea before writing anything"
+  vars: { prompt: "I want to add a way for agents to snooze a conversation for a set time, before we write anything down let's talk through what this should actually do." }
+  assert: [{type: equals, value: brainstorming}]
+- description: "route: brainstorming <- work through quiet-hours requirements first"
+  vars: { prompt: "Thinking about letting customers set quiet hours for email notifications, help me work through the requirements and edge cases before we commit to anything." }
+  assert: [{type: equals, value: brainstorming}]
+- description: "near-miss: writing the agreed spec must not fire brainstorming"
+  vars: { prompt: "We already agreed on the snooze-conversation feature shape in our last chat, now write the actual spec document and break it into an implementation plan." }
+  assert: [{type: not-equals, value: brainstorming}]
+
+# codebase-walkthrough
+- description: "route: codebase-walkthrough <- trace outbound SMS flow end to end"
+  vars: { prompt: "Before I touch anything, walk me through how an outbound SMS actually flows through this codebase end to end, with the real file paths." }
+  assert: [{type: equals, value: codebase-walkthrough}]
+- description: "route: codebase-walkthrough <- trace stock purchase flow in inventory-management"
+  vars: { prompt: "I've never worked in the inventory-management service before, can you trace the full path from a stock purchase request to it becoming active, with the code?" }
+  assert: [{type: equals, value: codebase-walkthrough}]
+- description: "near-miss: finding which repo owns a ticket must not fire codebase-walkthrough"
+  vars: { prompt: "I've got ticket PROJ-4831 about the contact-sync job but I'm not sure which repo it even lives in, can you figure that out and clone it if I do not have it locally?" }
+  assert: [{type: not-equals, value: codebase-walkthrough}]
+
+# create-pr
+- description: "route: create-pr <- open the MR with description and diagram"
+  vars: { prompt: "Just open the merge request now with a proper description, mermaid flow diagram, and honest verification status." }
+  assert: [{type: equals, value: create-pr}]
+- description: "route: create-pr <- create the GitHub PR with a change summary"
+  vars: { prompt: "Everything's committed on this branch, go ahead and create the GitHub PR with a change summary table." }
+  assert: [{type: equals, value: create-pr}]
+- description: "near-miss: closing out a finished feature must not fire create-pr"
+  vars: { prompt: "We're done implementing PROJ-4522, run the adversarial review against the original design doc and ticket ACs, then wrap up the feature." }
+  assert: [{type: not-equals, value: create-pr}]
+
+# dependency-update
+- description: "route: dependency-update <- new sharp dependency in package.json"
+  vars: { prompt: "package.json just picked up a new sharp dependency for image processing, does the install script or Brewfile need to know about that?" }
+  assert: [{type: equals, value: dependency-update}]
+- description: "route: dependency-update <- swapped curl for httpie in deploy scripts"
+  vars: { prompt: "We swapped from curl to httpie in the deploy scripts, check if that needs to be reflected anywhere else in the packaging." }
+  assert: [{type: equals, value: dependency-update}]
+- description: "near-miss: pre-push review request must not fire dependency-update"
+  vars: { prompt: "Before I push this feature branch, run our full review pipeline and check it against CLAUDE.md conventions one more time." }
+  assert: [{type: not-equals, value: dependency-update}]
+
+# executing-plans
+- description: "route: executing-plans <- work through approved plan task by task"
+  vars: { prompt: "docs/plans/2026-09-snooze-conversation.md is the approved plan, let's go through it task by task and implement each one." }
+  assert: [{type: equals, value: executing-plans}]
+- description: "route: executing-plans <- start executing retry-queue plan with checkpoints"
+  vars: { prompt: "Start executing the implementation plan for the retry-queue rewrite, one task at a time with review checkpoints." }
+  assert: [{type: equals, value: executing-plans}]
+- description: "near-miss: writing the plan itself must not fire executing-plans"
+  vars: { prompt: "I have a spec for the snooze-conversation feature ready, now write up the step-by-step implementation plan before we touch any code." }
+  assert: [{type: not-equals, value: executing-plans}]
+
+# fast-feature
+- description: "route: fast-feature <- drive already-specced PROJ-4522 straight through"
+  vars: { prompt: "PROJ-4522 is already fully specced in Jira, let's just drive it straight through spec, plan and locked tests in one go tonight." }
+  assert: [{type: equals, value: fast-feature}]
+- description: "route: fast-feature <- single ticket PROJ-4501 in one sitting"
+  vars: { prompt: "Forget the whole epic for now, just take ticket PROJ-4501 and push it through spec, plan, and locked tests in one sitting." }
+  assert: [{type: equals, value: fast-feature}]
+- description: "near-miss: setting up a fresh worktree must not fire fast-feature"
+  vars: { prompt: "I just opened a fresh worktree for this ticket, can you get set up, pull in any relevant memories, and get us into brainstorming?" }
+  assert: [{type: not-equals, value: fast-feature}]
+
+# finish-feature
+- description: "route: finish-feature <- final verification and PR for snooze feature"
+  vars: { prompt: "All the code for the snooze-conversation feature is done and tests pass, run the final verification and open the PR." }
+  assert: [{type: equals, value: finish-feature}]
+- description: "route: finish-feature <- adversarial review against design doc for PROJ-4522"
+  vars: { prompt: "We're done implementing PROJ-4522, run the adversarial review against the original design doc and ticket ACs, then wrap up the feature." }
+  assert: [{type: equals, value: finish-feature}]
+- description: "near-miss: marking a task done must not fire finish-feature"
+  vars: { prompt: "The FEAT-context-compaction-skill task is done, mark it complete and move it into the done folder." }
+  assert: [{type: not-equals, value: finish-feature}]
+- description: "near-miss: just opening the MR must not fire finish-feature"
+  vars: { prompt: "Just open the merge request now with a proper description, mermaid flow diagram, and honest verification status." }
+  assert: [{type: not-equals, value: finish-feature}]
+
+# lock-tests
+- description: "route: lock-tests <- write full failing test set before implementation"
+  vars: { prompt: "The plan and spec for the snooze feature are approved, write out the full set of failing tests before anyone touches implementation code." }
+  assert: [{type: equals, value: lock-tests}]
+- description: "route: lock-tests <- lock every failing test for retry-queue rewrite"
+  vars: { prompt: "Before anyone writes implementation code for the retry-queue rewrite, write out every failing test we'll need and get my sign-off." }
+  assert: [{type: equals, value: lock-tests}]
+- description: "near-miss: hitting the staging API to verify a claim must not fire lock-tests"
+  vars: { prompt: "Before we lock in this design, actually hit the staging API with curl and confirm the rate limiter behaves the way the plan assumes." }
+  assert: [{type: not-equals, value: lock-tests}]
+
+# new-feature
+- description: "route: new-feature <- set up fresh worktree and get into brainstorming"
+  vars: { prompt: "I just opened a fresh worktree for this ticket, can you get set up, pull in any relevant memories, and get us into brainstorming?" }
+  assert: [{type: equals, value: new-feature}]
+- description: "route: new-feature <- recall history for a brand-new feature worktree"
+  vars: { prompt: "This is a brand-new feature worktree, before we do anything else recall relevant history and start the discussion on what we're building." }
+  assert: [{type: equals, value: new-feature}]
+- description: "near-miss: driving an already-specced ticket straight through must not fire new-feature"
+  vars: { prompt: "PROJ-4522 is already fully specced in Jira, let's just drive it straight through spec, plan and locked tests in one go tonight." }
+  assert: [{type: not-equals, value: new-feature}]
+
+# orchestrate-epic
+- description: "route: orchestrate-epic <- build dependency graph for PROJ-4414 children"
+  vars: { prompt: "Epic PROJ-4414 has a dozen child tickets across three repos, work out the dependency graph and tell me what can start in parallel right now." }
+  assert: [{type: equals, value: orchestrate-epic}]
+- description: "route: orchestrate-epic <- what unblocked once PROJ-4410 lands"
+  vars: { prompt: "Once PROJ-4410 lands, figure out what else in the epic just became unblocked and kick those off." }
+  assert: [{type: equals, value: orchestrate-epic}]
+- description: "near-miss: driving one single ticket must not fire orchestrate-epic"
+  vars: { prompt: "Forget the whole epic for now, just take ticket PROJ-4501 and push it through spec, plan, and locked tests in one sitting." }
+  assert: [{type: not-equals, value: orchestrate-epic}]
+
+# orwell-writing
+- description: "route: orwell-writing <- simplify a customer-facing blog draft"
+  vars: { prompt: "Can you tighten up this customer-facing blog post draft, cut the jargon and make the sentences plainer?" }
+  assert: [{type: equals, value: orwell-writing}]
+- description: "route: orwell-writing <- simplify a clunky release-notes paragraph"
+  vars: { prompt: "This release-notes paragraph reads clunky, can you simplify the wording without losing the meaning?" }
+  assert: [{type: equals, value: orwell-writing}]
+- description: "near-miss: writing SKILL.md instructions for an agent must not fire orwell-writing"
+  vars: { prompt: "I'm writing a new SKILL.md for the retry-queue helper, make sure the instructions are written the way an agent needs them." }
+  assert: [{type: not-equals, value: orwell-writing}]
+
+# phase-handoff
+- description: "route: phase-handoff <- freeze spec phase and hand off to plan"
+  vars: { prompt: "The spec phase is done and approved, freeze the state and hand this off to plan the next phase." }
+  assert: [{type: equals, value: phase-handoff}]
+- description: "route: phase-handoff <- wrap up test-writing phase and spawn implementation session"
+  vars: { prompt: "We just finished writing tests, wrap up this phase and spawn the next session to start implementation." }
+  assert: [{type: equals, value: phase-handoff}]
+- description: "near-miss: recalling history in a brand-new worktree must not fire phase-handoff"
+  vars: { prompt: "This is a brand-new feature worktree, before we do anything else recall relevant history and start the discussion on what we're building." }
+  assert: [{type: not-equals, value: phase-handoff}]
+
+# pre-push-check
+- description: "route: pre-push-check <- run full pre-push checks before opening the MR"
+  vars: { prompt: "I have not pushed yet, can you run through the full pre-push checks and self-review against our conventions before I open the MR?" }
+  assert: [{type: equals, value: pre-push-check}]
+- description: "route: pre-push-check <- review pipeline against CLAUDE.md before pushing"
+  vars: { prompt: "Before I push this feature branch, run our full review pipeline and check it against CLAUDE.md conventions one more time." }
+  assert: [{type: equals, value: pre-push-check}]
+- description: "near-miss: reviewing an already-open MR must not fire pre-push-check"
+  vars: { prompt: "There is an already-open MR from a teammate on the inventory-management repo, can you check it for correctness bugs and CLAUDE.md compliance?" }
+  assert: [{type: not-equals, value: pre-push-check}]
+
+# readable-doc
+- description: "route: readable-doc <- TLDR summary of the queue migration design doc"
+  vars: { prompt: "I've got a 40-page design doc for the queue migration, can you boil it down to a tight TLDR with just the recommendation and open questions for people who will not read the whole thing?" }
+  assert: [{type: equals, value: readable-doc}]
+- description: "route: readable-doc <- short version of wire-protocol v2 doc before 3pm"
+  vars: { prompt: "Can you give me the short version of the wire-protocol v2 design doc, just the TLDR and recommendation, I need it before the 3pm sync?" }
+  assert: [{type: equals, value: readable-doc}]
+- description: "near-miss: the full team-standard spike template must not fire readable-doc"
+  vars: { prompt: "I need the full team-standard spike doc for the rate-limit redesign, with the architecture diagrams, all the options considered, and the migration plan section, not just a summary." }
+  assert: [{type: not-equals, value: readable-doc}]
+
+# readable-doc-spike
+- description: "route: readable-doc-spike <- full team-standard spike doc for rate-limit redesign"
+  vars: { prompt: "I need the full team-standard spike doc for the rate-limit redesign, with the architecture diagrams, all the options considered, and the migration plan section, not just a summary." }
+  assert: [{type: equals, value: readable-doc-spike}]
+- description: "route: readable-doc-spike <- format rough notes into the full spike template"
+  vars: { prompt: "Take my rough notes on the wire-protocol v2 investigation and format them into the full standard spike template with a metadata header, TLDR, and a considered-but-rejected section." }
+  assert: [{type: equals, value: readable-doc-spike}]
+- description: "near-miss: a tight TLDR summary must not fire readable-doc-spike"
+  vars: { prompt: "I've got a 40-page design doc for the queue migration, can you boil it down to a tight TLDR with just the recommendation and open questions for people who will not read the whole thing?" }
+  assert: [{type: not-equals, value: readable-doc-spike}]
+- description: "near-miss: a fresh feasibility investigation must not fire readable-doc-spike"
+  vars: { prompt: "I want to investigate whether we can move the conversation-service DB from MySQL to Postgres without downtime, a feasibility check across services, write it all up as a discovery doc." }
+  assert: [{type: not-equals, value: readable-doc-spike}]
+
+# recall-before-task
+- description: "route: recall-before-task <- pull up prior knowledge on email templates"
+  vars: { prompt: "Before I start on PROJ-4200, pull up anything we already know about the email template approval flow." }
+  assert: [{type: equals, value: recall-before-task}]
+- description: "route: recall-before-task <- check past incidents before debugging delivery issue"
+  vars: { prompt: "Before I start debugging this email delivery issue, check what we already learned from past incidents like it." }
+  assert: [{type: equals, value: recall-before-task}]
+- description: "near-miss: saving a new discovery must not fire recall-before-task"
+  vars: { prompt: "We just spent an hour discovering that the webhook signature header is lowercase in staging but uppercase in prod, save that insight so we do not rediscover it." }
+  assert: [{type: not-equals, value: recall-before-task}]
+
+# reflect-session
+- description: "route: reflect-session <- close out the session and pull lessons into memory"
+  vars: { prompt: "Let's close out this session, look back at everything we did today, and pull the key lessons into memory before I go." }
+  assert: [{type: equals, value: reflect-session}]
+- description: "route: reflect-session <- distill today's conversation into durable lessons"
+  vars: { prompt: "Look back across today's whole conversation and distill it into durable lessons we should carry into future sessions." }
+  assert: [{type: equals, value: reflect-session}]
+- description: "near-miss: jotting down a single fact must not fire reflect-session"
+  vars: { prompt: "Quick thing, the load balancer health check timeout needs to be under two seconds or ECS kills the task, jot that down for future reference." }
+  assert: [{type: not-equals, value: reflect-session}]
+- description: "near-miss: a Langfuse trace summary must not fire reflect-session"
+  vars: { prompt: "Generate a summary of what happened in this session for the Langfuse trace, including files touched and commands run." }
+  assert: [{type: not-equals, value: reflect-session}]
+
+# render-diagram
+- description: "route: render-diagram <- render inbound email flow diagram"
+  vars: { prompt: "Draw me a diagram of how an inbound email flows from the webhook through SQS to the workspace UI, and show it inline." }
+  assert: [{type: equals, value: render-diagram}]
+- description: "route: render-diagram <- render OAuth token refresh flow into a doc-ready diagram"
+  vars: { prompt: "Turn this description of the OAuth token refresh flow into a rendered diagram I can drop into the doc." }
+  assert: [{type: equals, value: render-diagram}]
+- description: "near-miss: refreshing stale existing diagrams must not fire render-diagram"
+  vars: { prompt: "I just merged the new retry-queue changes, go check which architecture diagrams in docs/visualizations are now stale and update them." }
+  assert: [{type: not-equals, value: render-diagram}]
+
+# resolve-repo
+- description: "route: resolve-repo <- find and clone the repo for PROJ-4831"
+  vars: { prompt: "I've got ticket PROJ-4831 about the contact-sync job but I'm not sure which repo it even lives in, can you figure that out and clone it if I do not have it locally?" }
+  assert: [{type: equals, value: resolve-repo}]
+- description: "route: resolve-repo <- find which repo owns the billing-consumer lambda"
+  vars: { prompt: "Figure out which repo the billing-consumer lambda lives in, I don't have it checked out anywhere on this machine." }
+  assert: [{type: equals, value: resolve-repo}]
+- description: "near-miss: tracing an SMS flow inside the code must not fire resolve-repo"
+  vars: { prompt: "Before I touch anything, walk me through how an outbound SMS actually flows through this codebase end to end, with the real file paths." }
+  assert: [{type: not-equals, value: resolve-repo}]
+
+# retain-learning
+- description: "route: retain-learning <- save the webhook signature casing gotcha"
+  vars: { prompt: "We just spent an hour discovering that the webhook signature header is lowercase in staging but uppercase in prod, save that insight so we do not rediscover it." }
+  assert: [{type: equals, value: retain-learning}]
+- description: "route: retain-learning <- save the ECS health check timeout gotcha"
+  vars: { prompt: "Quick thing, the load balancer health check timeout needs to be under two seconds or ECS kills the task, jot that down for future reference." }
+  assert: [{type: equals, value: retain-learning}]
+- description: "route: retain-learning <- save the DB connection pool cap discovery"
+  vars: { prompt: "Just found out the staging DB connection pool caps out at 20 connections, way lower than I assumed, remember that for next time." }
+  assert: [{type: equals, value: retain-learning}]
+- description: "near-miss: recalling prior knowledge before a task must not fire retain-learning"
+  vars: { prompt: "Before I start on PROJ-4200, pull up anything we already know about the email template approval flow." }
+  assert: [{type: not-equals, value: retain-learning}]
+- description: "near-miss: closing out the whole session for reflection must not fire retain-learning"
+  vars: { prompt: "Let's close out this session, look back at everything we did today, and pull the key lessons into memory before I go." }
+  assert: [{type: not-equals, value: retain-learning}]
+
+# review-document
+- description: "route: review-document <- review the rate-limits RFC for clarity and claims"
+  vars: { prompt: "Can you review this RFC I wrote for clarity and check the external claims hold up, it is at docs/rfc-rate-limits.md" }
+  assert: [{type: equals, value: review-document}]
+- description: "route: review-document <- check the on-call runbook makes sense to a newcomer"
+  vars: { prompt: "Take a pass over our new runbook for the on-call rotation and check it actually makes sense to someone who has never seen it before." }
+  assert: [{type: equals, value: review-document}]
+- description: "near-miss: reviewing an open MR for bugs must not fire review-document"
+  vars: { prompt: "MR 42 is already open on gitlab, can you look it over for bugs before I merge it? https://gitlab.com/acme/platform/orders/-/merge_requests/42" }
+  assert: [{type: not-equals, value: review-document}]
+
+# review
+- description: "route: review <- look over open MR 42 for bugs"
+  vars: { prompt: "MR 42 is already open on gitlab, can you look it over for bugs before I merge it? https://gitlab.com/acme/platform/orders/-/merge_requests/42" }
+  assert: [{type: equals, value: review}]
+- description: "route: review <- check a teammate's open MR for bugs and conventions"
+  vars: { prompt: "There is an already-open MR from a teammate on the inventory-management repo, can you check it for correctness bugs and CLAUDE.md compliance?" }
+  assert: [{type: equals, value: review}]
+- description: "near-miss: reviewing prose in an RFC must not fire review"
+  vars: { prompt: "Can you review this RFC I wrote for clarity and check the external claims hold up, it is at docs/rfc-rate-limits.md" }
+  assert: [{type: not-equals, value: review}]
+- description: "near-miss: a pre-push self-check before opening an MR must not fire review"
+  vars: { prompt: "I have not pushed yet, can you run through the full pre-push checks and self-review against our conventions before I open the MR?" }
+  assert: [{type: not-equals, value: review}]
+
+# session-summary
+- description: "route: session-summary <- generate the Langfuse trace summary"
+  vars: { prompt: "Generate a summary of what happened in this session for the Langfuse trace, including files touched and commands run." }
+  assert: [{type: equals, value: session-summary}]
+- description: "route: session-summary <- structured write-up of what got done and what fired"
+  vars: { prompt: "Wrap this session up with a structured write-up for observability, what got done, what broke, and which tools fired." }
+  assert: [{type: equals, value: session-summary}]
+- description: "near-miss: consolidating durable lessons must not fire session-summary"
+  vars: { prompt: "Look back across today's whole conversation and distill it into durable lessons we should carry into future sessions." }
+  assert: [{type: not-equals, value: session-summary}]
+
+# spec-feature
+- description: "route: spec-feature <- write the spec and plan for the agreed snooze feature"
+  vars: { prompt: "We already agreed on the snooze-conversation feature shape in our last chat, now write the actual spec document and break it into an implementation plan." }
+  assert: [{type: equals, value: spec-feature}]
+- description: "route: spec-feature <- turn the group-messaging idea into a spec"
+  vars: { prompt: "Turn the group-messaging idea we discussed yesterday into an actual spec doc with a plan and task breakdown." }
+  assert: [{type: equals, value: spec-feature}]
+- description: "near-miss: exploring an idea before deciding shape must not fire spec-feature"
+  vars: { prompt: "I want to add a way for agents to snooze a conversation for a set time, before we write anything down let's talk through what this should actually do." }
+  assert: [{type: not-equals, value: spec-feature}]
+
+# task-complete
+- description: "route: task-complete <- mark FEAT-context-compaction-skill done"
+  vars: { prompt: "The FEAT-context-compaction-skill task is done, mark it complete and move it into the done folder." }
+  assert: [{type: equals, value: task-complete}]
+- description: "route: task-complete <- close out ARCH-pr-creation-vcs-detection"
+  vars: { prompt: "ARCH-pr-creation-vcs-detection is finished, update its status and file it away in the done folder." }
+  assert: [{type: equals, value: task-complete}]
+- description: "near-miss: finishing an entire feature branch must not fire task-complete"
+  vars: { prompt: "All the code for the snooze-conversation feature is done and tests pass, run the final verification and open the PR." }
+  assert: [{type: not-equals, value: task-complete}]
+
+# task-prioritize
+- description: "route: task-prioritize <- bump a task to P1"
+  vars: { prompt: "Bump FEAT-context-compaction-skill up to P1 and move it into the right priority folder." }
+  assert: [{type: equals, value: task-prioritize}]
+- description: "route: task-prioritize <- demote a task to P3"
+  vars: { prompt: "Move ARCH-pr-creation-vcs-detection down to P3, it's not urgent anymore." }
+  assert: [{type: equals, value: task-prioritize}]
+- description: "near-miss: finding the best ROI ticket must not fire task-prioritize"
+  vars: { prompt: "Look at epic PROJ-3548 in Jira and tell me which unassigned To Do ticket gives the most story points for the least amount of work." }
+  assert: [{type: not-equals, value: task-prioritize}]
+
+# trace-review
+- description: "route: trace-review <- check if skills got slower or costlier this week"
+  vars: { prompt: "Did any of our skills get slower or more expensive to run this week compared to last week?" }
+  assert: [{type: equals, value: trace-review}]
+- description: "route: trace-review <- schedule a recurring skill error-rate report"
+  vars: { prompt: "Set up a recurring weekly report that flags any skill whose error rate crept up." }
+  assert: [{type: equals, value: trace-review}]
+- description: "near-miss: a one-off session write-up must not fire trace-review"
+  vars: { prompt: "Wrap this session up with a structured write-up for observability, what got done, what broke, and which tools fired." }
+  assert: [{type: not-equals, value: trace-review}]
+
+# update-visualizations
+- description: "route: update-visualizations <- refresh stale diagrams after retry-queue changes"
+  vars: { prompt: "I just merged the new retry-queue changes, go check which architecture diagrams in docs/visualizations are now stale and update them." }
+  assert: [{type: equals, value: update-visualizations}]
+- description: "route: update-visualizations <- refresh diagrams touched by billing consumer change"
+  vars: { prompt: "Recent changes touched the billing consumer lambda, refresh the affected diagrams to match." }
+  assert: [{type: equals, value: update-visualizations}]
+- description: "near-miss: drawing a brand-new flow diagram must not fire update-visualizations"
+  vars: { prompt: "Draw me a diagram of how an inbound email flows from the webhook through SQS to the workspace UI, and show it inline." }
+  assert: [{type: not-equals, value: update-visualizations}]
+- description: "near-miss: changing the visualization output format must not fire update-visualizations"
+  vars: { prompt: "Set up where this project's diagrams should live and switch the output format to excalidraw instead of mermaid." }
+  assert: [{type: not-equals, value: update-visualizations}]
+
+# verify-first
+- description: "route: verify-first <- hit staging API to confirm rate limiter behavior"
+  vars: { prompt: "Before we lock in this design, actually hit the staging API with curl and confirm the rate limiter behaves the way the plan assumes." }
+  assert: [{type: equals, value: verify-first}]
+- description: "route: verify-first <- probe the live DOM instead of trusting the doc"
+  vars: { prompt: "Don't just trust the design doc, actually probe the live DOM and confirm the modal really renders the way section four claims." }
+  assert: [{type: equals, value: verify-first}]
+- description: "near-miss: writing the failing test inventory must not fire verify-first"
+  vars: { prompt: "The plan and spec for the snooze feature are approved, write out the full set of failing tests before anyone touches implementation code." }
+  assert: [{type: not-equals, value: verify-first}]
+
+# visualizations-config
+- description: "route: visualizations-config <- set diagram output format to excalidraw"
+  vars: { prompt: "Set up where this project's diagrams should live and switch the output format to excalidraw instead of mermaid." }
+  assert: [{type: equals, value: visualizations-config}]
+- description: "route: visualizations-config <- move diagrams to a new folder and style preset"
+  vars: { prompt: "I want diagrams to live under docs/diagrams instead of docs/visualizations, and use the minimal style preset going forward." }
+  assert: [{type: equals, value: visualizations-config}]
+- description: "near-miss: refreshing diagrams after a lambda change must not fire visualizations-config"
+  vars: { prompt: "Recent changes touched the billing consumer lambda, refresh the affected diagrams to match." }
+  assert: [{type: not-equals, value: visualizations-config}]
+
+# write-spike
+- description: "route: write-spike <- feasibility check for a Postgres migration"
+  vars: { prompt: "I want to investigate whether we can move the conversation-service DB from MySQL to Postgres without downtime, a feasibility check across services, write it all up as a discovery doc." }
+  assert: [{type: equals, value: write-spike}]
+- description: "route: write-spike <- scope an eSIM canary line before release"
+  vars: { prompt: "We might want to add a canary line for eSIM before the next release, can you scope out the technical feasibility and cross-service impact as a discovery doc?" }
+  assert: [{type: equals, value: write-spike}]
+- description: "near-miss: formatting rough notes into the standard template must not fire write-spike"
+  vars: { prompt: "Take my rough notes on the wire-protocol v2 investigation and format them into the full standard spike template with a metadata header, TLDR, and a considered-but-rejected section." }
+  assert: [{type: not-equals, value: write-spike}]
+
+# writing-for-agents
+- description: "route: writing-for-agents <- phrase SKILL.md so an agent follows it"
+  vars: { prompt: "I'm writing a new SKILL.md for the retry-queue helper, make sure the instructions are written the way an agent needs them." }
+  assert: [{type: equals, value: writing-for-agents}]
+- description: "route: writing-for-agents <- phrase AGENTS.md conventions correctly"
+  vars: { prompt: "I'm updating AGENTS.md with new conventions, help me phrase it so an agent actually follows it correctly." }
+  assert: [{type: equals, value: writing-for-agents}]
+- description: "near-miss: simplifying a customer-facing blog post must not fire writing-for-agents"
+  vars: { prompt: "Can you tighten up this customer-facing blog post draft, cut the jargon and make the sentences plainer?" }
+  assert: [{type: not-equals, value: writing-for-agents}]
+
+# writing-plans
+- description: "route: writing-plans <- write the implementation plan for snooze feature"
+  vars: { prompt: "I have a spec for the snooze-conversation feature ready, now write up the step-by-step implementation plan before we touch any code." }
+  assert: [{type: equals, value: writing-plans}]
+- description: "route: writing-plans <- write the concrete plan for the retry-queue rewrite"
+  vars: { prompt: "The design for the retry-queue rewrite is agreed, write the concrete step-by-step plan with a verify check for each step." }
+  assert: [{type: equals, value: writing-plans}]
+- description: "near-miss: executing an already-written plan must not fire writing-plans"
+  vars: { prompt: "docs/plans/2026-09-snooze-conversation.md is the approved plan, let's go through it task by task and implement each one." }
+  assert: [{type: not-equals, value: writing-plans}]
