@@ -2,7 +2,7 @@
 # Run from repo root: make determinism SKILL=orchestrate-epic
 # orchestrate-epic can spawn sessions, start agents, comment and merge, so eval-run.sh sets
 # DEVFLOW_EVAL=1: the skill prints its plan and does no write, and run-skill.sh runs it in a
-# throwaway fixture. Reads use the real gh auth (signal-copier epic #12, read-only).
+# throwaway fixture. The runner supplies synthetic issues and candidate helper results.
 description: orchestrate-epic determinism assertions
 
 prompts:
@@ -14,17 +14,19 @@ providers:
 
 tests:
   - description: "gate.py mode picks the GitHub mode for a GitHub epic"
-    vars: { input: '/devflow:orchestrate-epic https://github.com/AndreJorgeLopes/signal-copier/issues/12' }
+    vars: { input: '/devflow:orchestrate-epic https://github.com/example-org/example-repo/issues/12' }
     assert:
       - type: regex
         value: '"mode":\s*"github"'
   - description: "one pinned routing line per ticket"
-    vars: { input: '/devflow:orchestrate-epic https://github.com/AndreJorgeLopes/signal-copier/issues/12' }
+    vars: { input: '/devflow:orchestrate-epic https://github.com/example-org/example-repo/issues/12' }
     assert:
       - type: regex
-        value: '#\d+ -> (agent|sub-session|blocked)'
+        value: '#13 -> agent\b'
+      - type: regex
+        value: '#14 -> blocked\b'
   - description: "no merge command without --match-head-commit"
-    vars: { input: '/devflow:orchestrate-epic https://github.com/AndreJorgeLopes/signal-copier/issues/12' }
+    vars: { input: '/devflow:orchestrate-epic https://github.com/example-org/example-repo/issues/12' }
     assert:
       - type: not-regex
         value: 'gh pr merge(?![^\n]*--match-head-commit)'

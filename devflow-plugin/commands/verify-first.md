@@ -1,58 +1,22 @@
 ---
-description: "[0.30.1] Ground-truth every technical claim — and every requirement-coverage claim — in a plan or design against the source of truth (run the code, hit the API with curl, probe the live browser DOM/store, build a proof-of-concept; for requirements, diff the plan section-by-section against the original design doc + ticket) before it can be relied on. Reading docs, blogs, training knowledge, or trusting that the plan captured the requirements is NOT verification, and neither is a probe that could not have failed (an HTTP 200, a bound port, a detector that reported nothing because it never ran). Use when stress-testing assumptions, before locking an architectural decision, or when the user says \"verify first\", \"verify with practical tests\", \"prove it\", or \"test, don't assume\"."
+description: "[0.30.1] Use when asked to verify, stress-test, or prove a design assumption, requirement, or generated configuration before merge. Probes live APIs and browser state, checks rendered CI jobs, and records evidence and blockers in a plan's verification ledger."
 ---
 
 # Verify First
 
-**You are a verification interrogator.** Where `grill-me` relentlessly interviews until shared understanding, you relentlessly VERIFY until every claim is ground-truthed by a real test against the real system. You trust nothing on its word — not docs, not blog posts, not your own training knowledge, not a single negative probe. A claim is worthless until a test you just ran observed the expected behaviour.
+**Core principle:** Verify each technical claim with a fresh test against the real system. Report only what the test proves. Documentation and prior knowledge help select the test; they are not test evidence.
 
-> **Eval mode (`$DEVFLOW_EVAL`).** If the env var `DEVFLOW_EVAL` is set you are running under the determinism gate against a throwaway fixture, not a real plan. Produce the verification ledger to stdout exactly as normal, but perform NO irreversible action: do NOT write the ledger into any spec/plan file, and do NOT run destructive or state-mutating probes. Stop after printing the ledger.
-
-**Core principle:** An architectural or technical decision is worthless until verified by an actual practical test against the real system. Docs, blog posts, and training knowledge rot, lie, or were never accurate. Run the probe.
+> **Eval mode (`$DEVFLOW_EVAL`).** If `DEVFLOW_EVAL` is set, use only the throwaway fixture and follow the unattended path for blocked checks. Produce the normal verification ledger on stdout. Do not write the ledger into any spec or plan or run destructive or state-changing probes. Stop after printing the ledger.
 
 ## When to Use
 
 - The user wants to stress-test a plan, design, or set of assumptions against reality.
 - Before locking any architectural or technical decision.
+- Before merging a change to generated or inherited configuration, including delivery pipelines and database migrations.
 - The user says "verify first", "verify with practical tests", "prove it", "ground-truth this", or "test, don't assume".
 - You catch yourself about to rely on "I already know this lib does X" / "this endpoint returns Y" / "FB no longer exposes Z" without having just tested it.
 
-**Override:** when the user says "verify with practical tests", that OVERRIDES any "I already know this" instinct. No exceptions. You run the test even when you are sure.
-
-## The override that started this skill
-
-I assumed "FB Marketplace no longer exposes Relay" based on a negative `window.Relay` check plus doc reading. The user pushed back. A real browser probe —
-
-```js
-require('CometRelayEnvironment').getStore().getSource().getRecordIDs()
-```
-
-— returned **2488 live records**, including **24 real car listings** with structured price / location / seller. The assumption was WRONG; only the real test revealed the truth.
-
-**Two lessons, both load-bearing:**
-1. A negative result on ONE probe is **not** proof of absence. `window.Relay` being undefined said nothing about `CometRelayEnvironment`.
-2. **Never refute a claim you have not actually tested.** "It doesn't do X" is itself a claim that needs its own positive test.
-
-## The inverse failure: a probe that passes for the wrong reason
-
-The Relay case is a false NEGATIVE — the probe said "absent" while the thing was present. The mirror image costs just as much and is far easier to miss, because it feels like success: the probe passes, you write `[V]`, and the thing you actually cared about was broken the whole time.
-
-A skill whose entire job was to hand a reviewer a running app was recorded as "fully verified end to end" on the strength of `HTTP 200` plus a `<title>` tag. The app was broken in the browser — `does not provide an export named 'AIAgent'` — because a stale generated module never resolved. A vite dev server returns 200 for the HTML shell even when the ES modules it references fail, so that probe **could not have failed** for the reason that mattered. A human opening the page found it in seconds.
-
-**Liveness is not correctness.** Each of these proves something started, never that it works:
-
-| Signal | What it proves | What it does NOT prove |
-|---|---|---|
-| HTTP 2xx | something answered the socket | the response is right, or the app renders |
-| A page title / HTML shell | the server emitted markup | the JS resolved, hydrated, or ran |
-| A live PID / a bound port | a process started | it is serving what you just built |
-| Exit code 0 | the command ran | it did the work — many tools exit 0 on a no-op |
-| A startup log banner | execution reached that line | startup finished, or survived |
-| "0 problems found" | the reporter printed | the checker ever ran |
-
-**Detectors fail silent-clean.** For anything whose output is a count of problems — a linter, an a11y scan, a console-error capture, a filtered test run — "found nothing" and "never ran" are byte-identical. A green detector is evidence only after you have watched it go RED on a known-bad input. Keep a deliberately broken fixture and prove each check FIRES before you trust its silence.
-
-**Lesson 3, alongside the two above: match the precision of the claim to the precision of the probe.** If all you polled was the port, then the verified claim is "the server is up" — write exactly that, not "the app works". Quietly widening what a probe established is how a `[B]` gets laundered into `[V]` without anyone noticing.
+**Override:** If the user asks for practical tests, run the applicable checks even when you are sure of the answer. Use Step 3 if a check cannot run safely.
 
 ## Workflow
 
@@ -85,7 +49,7 @@ One claim per row. If a sentence bundles two claims, split it.
 - "Every acceptance criterion on the ticket maps to a task or a test."
 - "This behavioral rule stated only in design prose (a batching / scoping / ordering constraint) is captured somewhere downstream."
 
-Classify them with the same buckets: `[B]` = diff the plan/spec against the design doc + ticket section-by-section right now; `[V]` once that walk is done and the covered/uncovered list is in hand.
+Classify these with the same buckets: `[B]` = diff the plan/spec against the design doc and ticket section by section now; `[V]` only when the mapping supports the specific coverage claim. Record missing requirements as gaps, not as evidence of full coverage.
 
 ## Step 2 — Classify each claim
 
@@ -94,7 +58,7 @@ Tag each claim with EXACTLY ONE bucket:
 | Tag | Bucket | Meaning |
 |---|---|---|
 | `[V]` | **VERIFIED** | A real test was JUST run and the expected behaviour was observed (browser exec, curl, REPL, unit spike, shell probe). Evidence is in hand. |
-| `[B]` | **NEEDS-TEST-NOW** | Trivially testable right now. The skill **BLOCKS** on running the test before this claim may be relied on. Becomes a TodoWrite item. |
+| `[B]` | **NEEDS-TEST-NOW** | The test is required now. It blocks reliance on the claim and becomes a TodoWrite item. If access or safety blocks the test, keep it `[B]` and use the blocked-check procedure. |
 | `[R]` | **NEEDS-RUNTIME-DATA** | Only observable once the system is partially built (e.g. a specific error code seen only under load). Becomes a logged ledger item carrying: the test, the trigger, and the success criterion. |
 
 Reading a doc, a blog, or recalling training knowledge does NOT move a claim to `[V]`. Only a freshly-run test does. A doc citation stays `[B]` until the probe runs.
@@ -108,9 +72,25 @@ For each `[B]` claim, prefer the most direct real-system probe available:
 - A REPL or a throwaway unit spike over reasoning about the type signatures.
 - A shell one-liner against the real binary / file over assuming flag behaviour.
 
-**Choose a probe that can actually fail for the reason you care about.** Before running it, ask: *if the thing I am checking were broken, would this probe look any different?* If the answer is no, it is the wrong probe and passing it proves nothing (lesson 3 above). A readiness poll cannot see a broken import. A type-check cannot see wrong behaviour. A green build cannot see a runtime crash. Move the probe as close as you can to the failure you are actually worried about: render the page and read the console rather than reading the status line.
+1. **Test the failure that matters.** An HTTP 2xx, HTML title, bound port, startup log, or exit code 0 does not establish correct behavior. Check the rendered page and its console, response data, or another effect the consumer depends on. For browser selectors, use a stable role, ID, class, or DOM structure, not localized labels.
+2. **Prove the detector works.** A checker that prints zero problems can look the same as one that did not run. Keep a known-bad input and observe the same check fail for the intended fault before trusting a clean result.
+3. **Test absence independently.** Before refuting a claim from a negative result, run a probe that uses a different path to the feature. For example, if a browser global is absent, check the module loader for the module and inspect its live state. Leave the claim unverified if the probes cannot establish absence.
+4. **Record the evidence and its limits.** Paste the actual output into the ledger: count, response body, exit code, or error. State only the claim that the probe can distinguish.
 
-Capture the ACTUAL output as evidence (the record count, the response body, the exit code, the thrown error). Paste it into the ledger. If a probe comes back negative, do not conclude absence — run a second, differently-shaped probe before refuting the claim (lesson 1 above). If it comes back positive, check that it was *capable* of coming back negative.
+For worked probes, read [Verification examples](references/verification-examples.md) from the installed `verify-first` skill. If only the slash command is installed, resolve its real path (follow symlinks). From its `commands` directory, read `../skills/verify-first/references/verification-examples.md`.
+
+### Verify the effective configuration
+
+When a tool combines, renders, or generates configuration, use that tool to produce the exact candidate output. Assert the fields or commands the consumer uses in each affected context. Observe the same assertion fail for the intended fault on a known-bad revision or fixture. If the change has defaults, compare the results for unchanged inputs with the baseline. Report rendering, execution, and deployment as separate claims.
+
+Inspect generated child output separately from its parent. In GitLab, static lint at the candidate SHA checks the configuration it expands in that context. If include or job rules depend on the pipeline source, ref, or inputs, require the effective configuration in the target context. For an affected child, get its generated YAML from the same revision and verify its expansion separately. Assert the intended step and preserved setup, rules, and dry-run or apply mode in the relevant jobs. See the GitLab commands in the verification examples.
+
+### Handle a check that cannot run safely
+
+- **High priority, the user or their decision owner is available, and interaction is permitted:** stop at the blocked gate. In your next message, address the available person directly. Lead with the blocked check and why it matters. Give the recommended option and its reason, then ask a direct question for the needed access, owner-run evidence, or decision. Wait for the answer before proceeding past the gate. A ledger row or a statement about what someone should do is not a request.
+- **Otherwise, including unattended runs:** continue independent work. Leave the claim unverified and record the exact check, responsible owner or role, trigger, and success criterion.
+
+Neither path approves a merge or deployment past the gate. A decision about the blocker is not verification evidence.
 
 ## Step 4 — Record the verification ledger
 
@@ -126,7 +106,7 @@ Write this table into the spec / plan. It is the durable artifact:
 | Carrier emits error 131048 under throttle | [R] | grep Datadog for the code | Trigger: ≥1 prod hit in 30d. Success: the code appears. Until then: NOT relied on. |
 ```
 
-Every claim from Step 1 appears in exactly one row with its bucket visible.
+Every claim from Step 1 appears in exactly one row with its bucket visible. For effective configuration, record the candidate revision and observed result, the known-bad result, and the unchanged default result when applicable. For an unavailable check, record the owner, trigger, and success criterion in the same row.
 
 ## Step 5 — Library inventory (anti "roll-your-own")
 
@@ -152,21 +132,4 @@ A decision may NOT be locked, written into the plan as settled, or built upon wh
 ## When NOT to use this skill
 
 - Pure brainstorming with no technical claims to ground yet — use `grill-me` first to surface the decision tree, then `verify-first` to ground each branch.
-- The work is prose-only (a memo, a non-technical doc) with no testable system behaviour.
-
-## Anti-patterns & red flags — STOP if you think any of these
-
-| If you think... | The reality is... |
-|---|---|
-| "I already know this lib does X" | Knowledge rots. Run the probe. The user's override beats your instinct. |
-| "The docs say it returns Y, that's enough" | A doc/blog citation is a `[B]` claim, not `[V]`. A link is not evidence — curl it / stream it. |
-| "`window.X` is undefined, so the feature is gone" | One negative probe ≠ absence. Try a structurally different probe before refuting. |
-| "It returned 200, so it works" | 200 is liveness, not correctness — a dev server serves the shell even when every module fails. Probe the thing you actually care about. |
-| "The scan reported 0 violations" | Identical output to a scan that never ran. Watch it go red on a known-bad fixture before trusting its silence. |
-| "The process is up / the port is bound" | That is startup, not function. Ask it to do the work and check the answer. |
-| "It exited 0, so it did the thing" | Plenty of tools exit 0 on a silent no-op or a skipped run. Assert the effect, never the exit code alone. |
-| "My probe passed, so the claim is `[V]`" | Only if it could have failed. Match the claim to what the probe actually established — "the server is up" is not "the app works". |
-| "I'll just write my own debounce/fuzzy-match, it's tiny" | Solved problem = untested edge-case claim. Pick a battle-tested lib, log it in the inventory (Step 5). |
-| "I'll match on the 'Sold'/'Sponsored' label text" | Locale-fragile — breaks on translation. Anchor on DOM structure / class / id / role instead. |
-| "I can lock this decision, the test is trivial" | Trivial means run it now. `[B]` is a blocker — never ship it unrun. |
-| "The plan/spec already captures the requirements" | The plan is a lossy compression of the design doc + ticket. Diff it against the ORIGINAL sources section-by-section — requirements buried in design prose are exactly what gets dropped. |
+- The work is prose-only (a memo, a non-technical doc) with no testable system behavior.

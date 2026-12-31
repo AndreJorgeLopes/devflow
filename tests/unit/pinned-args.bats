@@ -6,6 +6,7 @@ setup() {
   _common_setup
   load '../helpers/mocks'
   load '../helpers/assertions'
+  export SKILL_EVAL_HARNESS=claude
   SNAP="${BATS_TEST_TMPDIR}/snap.md"; printf '# snap\n' > "$SNAP"
   unset SKILL_EVAL_PINNED SKILL_EVAL_CLAUDE_MD SKILL_EVAL_OUTPUT SKILL_EVAL_PERMISSIONS
   export SKILL_EVAL_PERMISSIONS_OUT="${BATS_TEST_TMPDIR}/permissions.json"
@@ -47,7 +48,7 @@ _args() { source "${DEVFLOW_ROOT}/eval/lib/pinned-args.sh"; pinned_claude_args |
   assert_success
   run cat "${BATS_TEST_TMPDIR}/claude.args"
   assert_output --partial "--setting-sources project,local"
-  assert_output --partial "--print /resolve-repo probe"
+  assert_output --partial "invocation: /resolve-repo probe"
 }
 
 @test "run-skill.sh unpinned passes no isolation flags" {

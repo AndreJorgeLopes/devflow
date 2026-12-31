@@ -6,6 +6,7 @@ setup() {
   _common_setup
   load '../helpers/mocks'
   load '../helpers/assertions'
+  export SKILL_EVAL_HARNESS=claude
 }
 
 teardown() { _common_teardown; }
@@ -16,6 +17,6 @@ teardown() { _common_teardown; }
   SKILL_EVAL_SKILL_DIR="$X" run bash "${DEVFLOW_ROOT}/eval/lib/run-skill.sh" "/extskill hello"
   assert_success
   run cat "${BATS_TEST_TMPDIR}/claude.args"
-  assert_output --partial "--print /extskill hello"
+  assert_output --partial "invocation: /extskill hello"
   [ ! -e "${DEVFLOW_ROOT}/.claude/skills/extskill" ]
 }

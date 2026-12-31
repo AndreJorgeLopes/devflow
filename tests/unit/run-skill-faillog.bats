@@ -7,6 +7,7 @@ setup() {
   _common_setup
   load '../helpers/mocks'
   load '../helpers/assertions'
+  export SKILL_EVAL_HARNESS=claude
   export SKILL_EVAL_FAILLOG="${BATS_TEST_TMPDIR}/fail.log"
 }
 
