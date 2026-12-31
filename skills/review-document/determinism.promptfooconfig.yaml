@@ -12,6 +12,10 @@ providers:
   - id: 'exec: bash eval-run.sh'
     label: review-document@head
 
+defaultTest:
+  options:
+    provider: 'exec: bash ../../eval/lib/judge.sh'
+
 # One test case, all asserts (each test case re-runs the whole skill).
 tests:
   - description: "Findings shape: severity marker, TL;DR/summary, markdown headings"
@@ -23,3 +27,7 @@ tests:
         value: '(TL;DR|Summary|Verdict)'
       - type: regex
         value: '(^|\n)#{1,3} '
+      - type: python
+        value: file://../../eval/lib/ste-assert.py
+      - type: llm-rubric
+        value: file://../../eval/rubrics/ste.txt

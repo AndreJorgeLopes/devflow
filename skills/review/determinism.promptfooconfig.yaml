@@ -1,8 +1,7 @@
 # Axis B determinism assertions for /devflow:review — pin structural output shape.
 # Run from eval/:  cd eval && npx -y promptfoo@latest eval -c ../skills/review/determinism.promptfooconfig.yaml
-# NOTE: review operates on a diff — run from a repo/worktree that HAS a working-tree diff
-# (or pass a PR URL in `input`), else the skill reports "no changes" and these structural
-# asserts won't apply.
+# NOTE: review operates on a diff. eval-run.sh sets DEVFLOW_EVAL=1, so run-skill.sh runs it in the
+# throwaway fixture (feature branch one commit ahead of main): every run reviews the same diff.
 description: "/devflow:review determinism assertions (Axis B — output shape)"
 
 prompts:
@@ -14,12 +13,20 @@ providers:
   - id: 'exec: bash eval-run.sh'
     label: review@head
 
+defaultTest:
+  options:
+    provider: 'exec: bash ../../eval/lib/judge.sh'
+
 tests:
   - description: "D7-a: output contains a TL;DR block (Phase 4 requires it)"
     vars: { input: '/devflow:review quick' }
     assert:
       - type: icontains
         value: 'TL;DR'
+      - type: python
+        value: file://../../eval/lib/ste-assert.py
+      - type: llm-rubric
+        value: file://../../eval/rubrics/ste.txt
   - description: "D7-b: at least one severity emoji"
     vars: { input: '/devflow:review quick' }
     assert:

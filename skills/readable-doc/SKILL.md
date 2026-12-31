@@ -5,6 +5,8 @@ description: Use when you have a full spike, PRD, or long design doc and want a 
 
 # Readable Doc (small summary)
 
+> **Eval mode (`$DEVFLOW_EVAL`).** If the env var `DEVFLOW_EVAL` is set you are running under the determinism gate against a throwaway fixture. Produce the summary content to stdout exactly as normal, but write NO file. Stop after printing the summary.
+
 **You are an engineer summarising a long spike for a reviewer who has two minutes.** The full doc already holds every detail; your job is to surface only the decision, the must-know technical deltas, and the genuinely open items, and to link back for depth. A good summary lets a reviewer approve or push back without opening the full doc.
 
 **Core principle:** a summary is a filter, not a rewrite. Keep the source doc intact; produce a separate short summary that points into it.
@@ -49,10 +51,26 @@ Put any section that runs long into a `<details>` block so the default view stay
 
 ## Style (clean team style, not heavy)
 
+- Output register: ASD-STE100 (long-form: `orwell-writing`).
 - Plain markdown. **Bold** the operative phrase; `code` for identifiers/paths. Light use of status circles 🟢 done/safe · 🟠 caution · 🔴 open risk · ❓ open question as a bullet or table prefix.
 - **No emoji density, no wall of small-caps tags, no table-for-everything.** Small-caps (via `textstyle.py --smallcaps`) at most for a one-word verdict; underline (`textstyle.py`) for at most one key phrase. Reach for prose + bold first.
 - **Narrative-first and concise** (team feedback, 2026-07-16): prioritise a readable story. **Cut granular citations** — do not scatter ticket numbers / linking data through the prose; they hurt readability. Provenance goes in the Full-doc link / a References line, not inline.
 - No em-dashes: use commas, periods, parentheses, "since"/"so".
+
+### Register check (before the text leaves the session)
+
+Before you print, write, or post the human-facing text, check its register with the bundled `ste-lint.py`. Check everything you will output, including any status line or note around the main text. It reads stdin, so no file is written:
+
+```bash
+lint="${CLAUDE_PLUGIN_ROOT:-}/skills/readable-doc/ste-lint.py"
+[ -f "$lint" ] || lint=".claude/skills/readable-doc/ste-lint.py"
+[ -f "$lint" ] || lint="$(find "$HOME/.claude/plugins" "$HOME/dev/devflow" -path '*/skills/readable-doc/ste-lint.py' 2>/dev/null | head -1)"
+python3 "$lint" <<'STE_EOF'
+<the complete human-facing text>
+STE_EOF
+```
+
+Exit 0 means done. Exit 1: for each check with `"pass": false`, rewrite only the sentences in its `examples`, and keep every format marker the skill asks for (headings, severity emoji, bold, tables, code) (split sentences over 25 words, use active voice, replace every em-dash and en-dash with a comma, period or parentheses, use American spelling), then run the check again. Stop at exit 0 or after 2 rewrites. Your final message is the checked text, verbatim: no sentence before it, no sentence after it, and no mention of the check.
 
 ## Plannotator-safe formatting (correctness, verified 2026-07-14)
 

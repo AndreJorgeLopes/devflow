@@ -20,6 +20,15 @@ Reference template for `/write-spike`. Every section must be populated or explic
 <Business context, regulatory/competitive pressure, ROI justification>
 <Link to PRD if exists, link to initiative epic>
 
+## Foundational Questions
+
+<The base product AND engineering questions the stakeholders actually debated (from refinement/meeting transcripts, PRD, chat), each ANSWERED. This is the spike's primary job. Put it near the top: everything below is downstream. Do NOT reword the questions into your solution; keep the stakeholders' framing. If a recent meeting reversed the PRD, say so and cite both.>
+
+| # | Question (as the team framed it) | Answer / decision | Source |
+|---|----------------------------------|-------------------|--------|
+| 1 | <verbatim base question> | <decision, or recommendation + lean; or 🟠 OPEN + owner who confirms> | <meeting / decision / code> |
+| 2 | ... | ... | ... |
+
 ## Spike Goals
 
 1. <Goal>

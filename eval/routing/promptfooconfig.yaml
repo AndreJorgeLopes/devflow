@@ -1,0 +1,12 @@
+# Routing eval: does a natural-language prompt fire the right devflow skill?
+# Run: bash eval/lib/baseline.sh <label> 1 eval/routing/promptfooconfig.yaml
+description: devflow skill routing
+
+prompts:
+  - '{{prompt}}'
+
+providers:
+  - id: 'exec: bash eval-run.sh'
+    label: routing@head
+
+tests: file://cases.yaml

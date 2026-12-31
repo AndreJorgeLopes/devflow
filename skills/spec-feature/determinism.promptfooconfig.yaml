@@ -1,0 +1,32 @@
+# spec-feature determinism assertions (spec section shape + STE register).
+# SIDE-EFFECT skill: eval-run.sh sets DEVFLOW_EVAL=1, so the runner isolates it in a throwaway
+# fixture and the skill prints the spec WITHOUT writing files, rendering diagrams or handing off.
+# Run: make determinism SKILL=spec-feature
+description: spec-feature determinism assertions
+
+prompts:
+  - '{{input}}'
+
+providers:
+  - id: 'exec: bash eval-run.sh'
+    label: spec-feature@head
+
+defaultTest:
+  options:
+    provider: 'exec: bash ../../eval/lib/judge.sh'
+
+# One test case, all asserts (each test case re-runs the whole skill).
+tests:
+  - description: "Spec shape: Problem Statement, Acceptance Criteria, STE register"
+    vars: { input: '/devflow:spec-feature add input validation to the widget, see spec.md and plan.md' }
+    assert:
+      - type: icontains
+        value: 'Problem Statement'
+      - type: icontains
+        value: 'Acceptance Criteria'
+      - type: regex
+        value: '(^|\n)#{1,3} '
+      - type: python
+        value: file://../../eval/lib/ste-assert.py
+      - type: llm-rubric
+        value: file://../../eval/rubrics/ste.txt

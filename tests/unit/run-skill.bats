@@ -3,7 +3,7 @@
 setup() {
   fixture="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$fixture/eval/lib" "$fixture/skills/verify-first" "$fixture/devflow-plugin/commands" "$BATS_TEST_TMPDIR/bin"
-  cp "$BATS_TEST_DIRNAME/../../eval/lib/run-skill.sh" "$fixture/eval/lib/"
+  cp "$BATS_TEST_DIRNAME/../../eval/lib/run-skill.sh" "$BATS_TEST_DIRNAME/../../eval/lib/pinned-args.sh" "$fixture/eval/lib/"
   runner="$fixture/eval/lib/run-skill.sh"
   printf '%s\n' '---' 'name: verify-first' 'description: Test fixture' '---' 'candidate skill' > "$fixture/skills/verify-first/SKILL.md"
   cp "$fixture/skills/verify-first/SKILL.md" "$fixture/devflow-plugin/commands/verify-first.md"
@@ -11,7 +11,8 @@ setup() {
   cp "$fixture/skills/verify-first/SKILL.md" "$fixture/skills/finish-feature/SKILL.md"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   export DEVFLOW_EVAL=1
-  unset SKILL_EVAL_HARNESS DEVFLOW_AGENT SKILL_EVAL_MODEL OMP_BASH_SESSION OMP_PROFILE PI_SESSION_ID CLAUDECODE CODEX_THREAD_ID OPENCODE
+  unset SKILL_EVAL_HARNESS DEVFLOW_AGENT SKILL_EVAL_MODEL OMP_BASH_SESSION OMP_PROFILE PI_SESSION_ID CLAUDECODE CODEX_THREAD_ID OPENCODE SKILL_EVAL_PINNED SKILL_EVAL_CLAUDE_MD SKILL_EVAL_OUTPUT
+  export SKILL_EVAL_FAILLOG="$BATS_TEST_TMPDIR/fail.log"
   printf '%s\n' '#!/usr/bin/env bash' 'shift' 'exec "$@"' > "$BATS_TEST_TMPDIR/bin/timeout"
   cat > "$BATS_TEST_TMPDIR/bin/ps" <<'SH'
 #!/usr/bin/env bash
@@ -138,4 +139,34 @@ SH
   run bash "$runner" '/devflow:verify-first plan.md'
   [ "$status" -eq 2 ]
   [[ "$output" == *'refusing to run without DEVFLOW_EVAL=1'* && "$output" != *'runner:'* ]]
+}
+
+@test "pinned omp and pi load the snapshot without user context or MCP" {
+  unset DEVFLOW_EVAL
+  mkdir -p "$fixture/skills/resolve-repo"
+  cp "$fixture/skills/verify-first/SKILL.md" "$fixture/skills/resolve-repo/SKILL.md"
+  export SKILL_EVAL_PINNED=1 SKILL_EVAL_CLAUDE_MD="$BATS_TEST_TMPDIR/snapshot.md"
+  printf 'rules\n' > "$SKILL_EVAL_CLAUDE_MD"
+  SKILL_EVAL_HARNESS=omp run bash "$runner" '/devflow:resolve-repo probe'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"arg:$SKILL_EVAL_CLAUDE_MD"* && "$output" == *'arg:--no-context-files'* && "$output" == *'arg:--no-tools'* ]]
+  SKILL_EVAL_HARNESS=pi run bash "$runner" '/devflow:resolve-repo probe'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"arg:$SKILL_EVAL_CLAUDE_MD"* && "$output" == *'arg:--no-context-files'* && "$output" == *'arg:--no-mcp'* ]]
+}
+
+@test "a harness that cannot run pinned refuses instead of running unpinned" {
+  export SKILL_EVAL_PINNED=1
+  for harness in codex opencode; do
+    SKILL_EVAL_HARNESS=$harness run bash "$runner" '/devflow:verify-first plan.md'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *'cannot run pinned'* && "$output" != *'runner:'* ]]
+  done
+}
+
+@test "a failed run is logged for a non-Claude harness" {
+  export SKILL_EVAL_HARNESS=codex FAKE_EXIT=7
+  run bash "$runner" '/devflow:verify-first plan.md'
+  [ "$status" -eq 7 ]
+  [[ "$(<"$SKILL_EVAL_FAILLOG")" == *'harness=codex skill=verify-first rc=7'* ]]
 }

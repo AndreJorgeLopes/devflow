@@ -70,10 +70,10 @@ skills-check: ## Fail if generated plugin skills/commands drift from repo-root s
 skills-guard: ## Detect skill edits made in the WRONG (generated) tree and fold them into the source
 	@bash scripts/skills-guard.sh
 
-determinism: ## Check working-tree skills with the active harness. Run one with make determinism SKILL=<name>.
+determinism: ## Check working-tree skills with the active harness (not in CI). One: make determinism SKILL=<name>. Pinned to eval/snapshots/claude-md/current.md (SKILL_EVAL_CLAUDE_MD overrides); opencode and codex need SKILL_EVAL_PINNED=0.
 	@command -v npx >/dev/null 2>&1 || { echo "determinism: npx (Node) is required"; exit 1; }
 	@[ -f "$(HOME)/.config/zsh/secrets" ] && . "$(HOME)/.config/zsh/secrets" 2>/dev/null || true; \
-	export PROMPTFOO_DISABLE_DB=true; \
+	export PROMPTFOO_DISABLE_DB=true SKILL_EVAL_PINNED="$${SKILL_EVAL_PINNED:-1}"; \
 	fail=0; ran=0; \
 	for cfg in skills/*/determinism.promptfooconfig.yaml; do \
 		[ -f "$$cfg" ] || continue; \

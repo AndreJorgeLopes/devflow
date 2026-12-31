@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# promptfoo `exec:` provider wrapper — runs a devflow skill headlessly and
-# emits its raw stdout as the output-under-test.
+# promptfoo `exec:` provider: runs the working-tree skill headlessly on one harness and prints its
+# stdout as the output-under-test.
+#   run-skill.sh "<prompt>" "<json-context>"   ($2 is ignored)
 #
-# promptfoo calls this as:  run-skill.sh "<prompt>" "<json-context>"
-#   $1 = the rendered prompt (the skill invocation, e.g. "/devflow:resolve-repo ...")
-#   $2 = JSON context (ignored)
+# The SKILL.md text goes into the prompt, so an installed devflow plugin cannot stand in for the
+# candidate. Harness: SKILL_EVAL_HARNESS, DEVFLOW_AGENT, the nearest parent process, a session
+# marker, then the first on PATH (omp, claude, opencode, codex, pi).
+# Read-only skills run from the repo root. Side-effect skills need DEVFLOW_EVAL=1 and run in a
+# disposable repository with restricted tools.
 #
-# Read-only checks run from the repo root. Checks in DEVFLOW_EVAL=1 run in a
-# disposable repository with restricted tools. Both use the candidate skill.
-#
+# Env knobs:
+#   SKILL_EVAL_MODEL      model override (claude default: sonnet; others: their configured default)
+#   SKILL_EVAL_TIMEOUT    seconds before kill (default 300)
+#   SKILL_EVAL_PINNED     1 = one CLAUDE.md snapshot, no user context files or MCP (claude, omp, pi;
+#                         opencode and codex refuse it). `make determinism` sets it.
+#   SKILL_EVAL_SKILL_DIR  run the skill in this directory (it holds SKILL.md) instead of the repo's
+#   SKILL_EVAL_FAILLOG    failed runs are appended here (default eval/results/run-skill-failures.log)
+#   SKILL_EVAL_CLAUDE_MD / SKILL_EVAL_OUTPUT  see pinned-args.sh (OUTPUT: claude only)
 set -euo pipefail
 
 PROMPT="${1:-}"
@@ -21,6 +29,8 @@ if [[ -z "$PROMPT" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=pinned-args.sh
+source "${ROOT}/eval/lib/pinned-args.sh"
 
 # Parse "/devflow:<name> <args...>" (or "/<name> <args...>") into name + trailing args.
 inv="${PROMPT#/}"          # devflow:resolve-repo <args>
@@ -29,9 +39,10 @@ name="${inv%% *}"          # resolve-repo
 args=""
 [[ "$inv" == *" "* ]] && args="${inv#* }"   # everything after the command name
 
-skill_dir="$ROOT/skills/$name"
+skill_dir="${SKILL_EVAL_SKILL_DIR:-$ROOT/skills/$name}"
+[[ "$skill_dir" == /* ]] || skill_dir="$PWD/$skill_dir"
 if [[ ! "$name" =~ ^[a-z0-9][a-z0-9-]*$ || ! -f "$skill_dir/SKILL.md" ]]; then
-  echo "run-skill.sh: no local skill for '$name'" >&2
+  echo "run-skill.sh: no local skill for '$name' at $skill_dir" >&2
   exit 2
 fi
 
@@ -39,7 +50,7 @@ fi
 # run inside an isolated throwaway git fixture with DEVFLOW_EVAL=1 set — never against the real
 # repo. Their eval-run.sh sets DEVFLOW_EVAL=1; the skill honors it (emit output, skip the side
 # effect). The fixture has no remote and the adapters restrict available tools.
-SIDE_EFFECT_SKILLS=" create-pr finish-feature new-feature lock-tests write-spike verify-first orchestrate-epic "
+SIDE_EFFECT_SKILLS=" create-pr finish-feature new-feature lock-tests write-spike verify-first orchestrate-epic readable-doc spec-feature "
 _is_side_effect() { [[ "$SIDE_EFFECT_SKILLS" == *" $1 "* ]]; }
 
 # Footgun guard: refuse to run a side-effect skill unless eval mode is on, so a stray
@@ -91,6 +102,42 @@ if ! command -v "$harness" >/dev/null 2>&1; then
   exit 127
 fi
 
+PINNED_ARGS=()
+snapshot=""
+if [[ "$harness" == claude ]]; then
+  pinned_claude_args || exit 2
+else
+  if [[ "${SKILL_EVAL_OUTPUT:-}" == "stream-json" ]]; then
+    echo "run-skill.sh: SKILL_EVAL_OUTPUT=stream-json needs the claude harness, not '$harness'" >&2
+    exit 2
+  fi
+  if [[ "${SKILL_EVAL_PINNED:-}" == "1" ]]; then
+    case "$harness" in
+      omp|pi) snapshot="$(pinned_snapshot)" || exit 2 ;;
+      *) echo "run-skill.sh: '$harness' cannot run pinned (set SKILL_EVAL_PINNED=0, or use claude, omp or pi)" >&2
+         exit 2 ;;
+    esac
+  fi
+fi
+
+# promptfoo drops stdout and stderr of a provider that exits non-zero, so a failed run is also
+# appended to the fail log (exit code, seconds, output tail).
+FAILLOG="${SKILL_EVAL_FAILLOG:-${ROOT}/eval/results/run-skill-failures.log}"
+[[ "$FAILLOG" == /* ]] || FAILLOG="$PWD/$FAILLOG"
+_run_logged() {
+  local out err rc=0 t0=$SECONDS
+  out="$(mktemp)"; err="$(mktemp)"
+  "$@" > "$out" 2> "$err" || rc=$?
+  cat "$out"; cat "$err" >&2
+  if [[ $rc -ne 0 ]]; then
+    mkdir -p "$(dirname "$FAILLOG")"
+    { echo "=== $(date -u +%FT%TZ) harness=${harness} skill=${name} rc=${rc} secs=$((SECONDS - t0))"
+      echo "--- stdout (tail)"; tail -n 20 "$out"; echo "--- stderr (tail)"; tail -n 20 "$err"; } >> "$FAILLOG"
+  fi
+  rm -f "$out" "$err"
+  return "$rc"
+}
+
 isolated="${DEVFLOW_EVAL:-0}"
 run_skill() {
   local prompt invocation
@@ -112,36 +159,49 @@ run_skill() {
         cmd+=(--no-context-files --no-tools --tools read)
         if [[ "$harness" == omp ]]; then cmd+=(--no-rules --offline); fi
       fi
+      if [[ -n "$snapshot" ]]; then
+        cmd+=(--append-system-prompt "$snapshot")
+        if [[ "$harness" == pi ]]; then
+          cmd+=(--no-mcp)
+          if [[ "$isolated" != 1 ]]; then cmd+=(--no-context-files); fi
+        elif [[ "$isolated" != 1 ]]; then
+          # --no-tools is what drops MCP and memory; bash stays for read-only skills.
+          cmd+=(--no-context-files --no-rules --no-tools --tools "read,grep,glob,bash")
+        fi
+      fi
       if [[ -n "$MODEL" ]]; then cmd+=(--model "$MODEL"); fi
-      timeout "$TIMEOUT" "${cmd[@]}" "$prompt"
+      _run_logged timeout "$TIMEOUT" "${cmd[@]}" "$prompt" < /dev/null
       ;;
     claude|opencode|codex)
       case "$harness" in
         claude)
           cmd=(env CLAUDECODE= claude --no-session-persistence --model "${MODEL:-sonnet}")
           if [[ "$isolated" == 1 ]]; then
-            cmd+=(--setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' --tools Read,Glob,Grep)
+            cmd+=(--mcp-config '{"mcpServers":{}}' --tools Read,Glob,Grep)
+            # Pinned args bring their own --setting-sources and --strict-mcp-config.
+            if [[ "${SKILL_EVAL_PINNED:-}" != 1 ]]; then cmd+=(--setting-sources project --strict-mcp-config); fi
           fi
-          timeout "$TIMEOUT" "${cmd[@]}" --print "$prompt"
+          cmd+=(${PINNED_ARGS[@]+"${PINNED_ARGS[@]}"})
+          _run_logged timeout "$TIMEOUT" "${cmd[@]}" --print "$prompt" < /dev/null
           ;;
         opencode)
           cmd=(opencode --standalone run --archived)
           if [[ -n "$MODEL" ]]; then cmd+=(--model "$MODEL"); fi
           if [[ "$isolated" == 1 ]]; then
             # A separate config root prevents user plugins and MCP servers from loading.
-            timeout "$TIMEOUT" env -u OPENCODE_CONFIG XDG_CONFIG_HOME="$FIX/config" \
+            _run_logged timeout "$TIMEOUT" env -u OPENCODE_CONFIG XDG_CONFIG_HOME="$FIX/config" \
               OPENCODE_CONFIG_DIR="$FIX/config/opencode" OPENCODE_DB="$FIX/opencode.sqlite" \
               OPENCODE_CONFIG_CONTENT='{"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"read","resource":"*","effect":"allow"}]}' \
-              "${cmd[@]}" "$prompt"
+              "${cmd[@]}" "$prompt" < /dev/null
           else
-            timeout "$TIMEOUT" "${cmd[@]}" "$prompt"
+            _run_logged timeout "$TIMEOUT" "${cmd[@]}" "$prompt" < /dev/null
           fi
           ;;
         codex)
           cmd=(codex --ask-for-approval never exec --ephemeral --sandbox read-only --color never)
           if [[ "$isolated" == 1 ]]; then cmd+=(--ignore-user-config --ignore-rules); fi
           if [[ -n "$MODEL" ]]; then cmd+=(--model "$MODEL"); fi
-          timeout "$TIMEOUT" "${cmd[@]}" - <<< "$prompt"
+          _run_logged timeout "$TIMEOUT" "${cmd[@]}" - <<< "$prompt"
           ;;
       esac
       ;;
@@ -167,6 +227,8 @@ if [[ "$isolated" == 1 ]]; then
   mkdir -p "$FIX/.eval/skills"
   cp -R "$skill_dir" "$FIX/.eval/skills/$name"
   skill_dir="$FIX/.eval/skills/$name"
+  # The model must not read its own asserts.
+  rm -f "$skill_dir/determinism.promptfooconfig.yaml" "$skill_dir/eval-run.sh"
   cd "$FIX"
   case "$name" in
     verify-first)

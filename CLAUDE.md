@@ -117,13 +117,9 @@ file that resolves locally to that dir, so every skill has a local `eval-run.sh`
 (the claude-spawning ones exec `../../eval/lib/run-skill.sh`; trace-review runs its own engine).
 
 **Gate fidelity — it tests your WORKING TREE (not the installed plugin):**
-`eval/lib/run-skill.sh` stages the local skill into a throwaway project dir
-(`.claude/commands/<name>.md` + `.claude/skills/<name>/`) and invokes it there as a PROJECT
-command `/<name>` (no `devflow:` prefix, so it can't collide with an installed
-`/devflow:<name>`). So editing `skills/<name>/SKILL.md` + `make skills-sync` is enough to gate a
-pending change — no reinstall/link. (Two dead ends, both verified: `claude --print
-/devflow:<name>` loads the INSTALLED skill, and `--append-system-prompt` conflicts with any
-installed command so the model improvises. The staged-project-command path avoids both.)
+`eval/lib/run-skill.sh` puts the text of `skills/<name>/SKILL.md` into the prompt of the selected
+harness, so an installed `/devflow:<name>` cannot stand in for the candidate. Editing
+`skills/<name>/SKILL.md` is enough to gate a pending change, with no reinstall or link.
 
 **Model:** the claude-spawning gate defaults to **sonnet** — haiku is too weak to adhere to a
 pinned output shape and flaps the asserts (verified). Override per run with `SKILL_EVAL_MODEL`.
