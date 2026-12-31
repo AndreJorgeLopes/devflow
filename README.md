@@ -137,7 +137,7 @@ git clone https://github.com/AndreJorgeLopes/devflow.git ~/dev/devflow
 cd ~/dev/devflow && make link
 ```
 
-**Prerequisites:** git, tmux, Homebrew (macOS). To regenerate or sync plugin commands, also install jq and Ruby (`brew install jq ruby`, `apt install jq ruby`, or `pacman -S jq ruby`). Recommended: Docker CLI + runtime, Claude Code or OpenCode, uv. Optional: [defuddle](https://github.com/kepano/defuddle) (`npm install -g defuddle`) for clean web-page fetching in `/devflow:review-document`. Without it, web URLs fall back to `WebFetch`.
+**Prerequisites:** git, tmux, Homebrew (macOS). To regenerate or sync plugin commands, also install jq and Ruby (`brew install jq ruby`, `apt install jq ruby`, or `pacman -S jq ruby`). Recommended: Docker CLI + runtime, Claude Code or OpenCode, uv. Optional: [defuddle](https://github.com/kepano/defuddle) (`npm install -g defuddle`) for clean web-page fetching in `/devflow:review-document`. Without it, web URLs fall back to `WebFetch`. Optional: [anycron](https://github.com/AndreJorgeLopes/anycron) for the background `devflow watch setup` scheduler.
 
 ### First Run
 

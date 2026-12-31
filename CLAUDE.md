@@ -191,7 +191,7 @@ the session.
 
 `devflow watch` monitors files that must stay in sync with source code changes.
 - Config: `.devflow/sensitive-files.conf` (pipe-delimited, bash-native format)
-- Background: `devflow watch setup` installs a 5-min cron + git post-merge hook
+- Background: `devflow watch setup` installs a 5-min anycron job + git post-merge hook. Requires anycron (`https://github.com/AndreJorgeLopes/anycron`). `watch remove` also cleans up legacy launchd/cron entries from older devflow installs.
 - In-session: finish-feature checks sensitive files before PR creation
 - Mechanical checks (version strings) auto-fixable; semantic checks (docs) need AI review
 
