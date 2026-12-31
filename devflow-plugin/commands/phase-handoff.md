@@ -1,5 +1,5 @@
 ---
-description: [0.30.0] Use at a devflow phase boundary to hand off to a fresh Claude Desktop or OpenCode session while preserving the feature worktree.
+description: "[0.30.1] Use at a devflow phase boundary to hand off to a fresh Claude Desktop or OpenCode session while preserving the feature worktree."
 ---
 
 You are at a phase boundary in devflow's new-feature pipeline. Capture the current state to disk, preserve the feature worktree, mark the transition in the current session, then start a new session for the next phase.

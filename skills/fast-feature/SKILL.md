@@ -20,7 +20,7 @@ Do NOT use for: greenfield features that genuinely need design exploration (use 
 
 ## Inputs (`$ARGUMENTS`)
 
-- **Ticket or task** — a Jira URL or key (e.g. `MES-4459`), a branch named for one, or an explicit ticketless task brief with goal, scope, and acceptance criteria. If neither is available, ask. For a ticketless task, do not invent a ticket or query Jira.
+- **Ticket or task** — a Jira URL or key (e.g. `ABC-123`), a branch named for one, or an explicit ticketless task brief with goal, scope, and acceptance criteria. If neither is available, ask. For a ticketless task, do not invent a ticket or query Jira.
 - **Context brief** (optional) — a block of pre-distilled context (from `orchestrate-epic`, or pasted by the user): locked decisions, links to a PRD/design/spec, cross-repo notes, security/AC constraints. **Treat a provided brief as TRUSTED. Do NOT re-discover a dimension the brief already covers** (per-dimension trust). Only fill gaps the brief leaves open.
 
 ## Core pattern

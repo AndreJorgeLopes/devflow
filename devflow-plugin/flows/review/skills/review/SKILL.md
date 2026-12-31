@@ -159,6 +159,23 @@ This is the single biggest source of review-noise reduction. Re-flagging already
 
 ## Phase 4 — Output (visual, compact, ADHD-friendly)
 
+- Output register: ASD-STE100 (long-form: `orwell-writing`).
+
+### Register check (before the text leaves the session)
+
+Before you print, write, or post the human-facing text, check its register with the bundled `ste-lint.py`. Check everything you will output, including any status line or note around the main text. It reads stdin, so no file is written:
+
+```bash
+lint="${CLAUDE_PLUGIN_ROOT:-}/skills/review/ste-lint.py"
+[ -f "$lint" ] || lint=".claude/skills/review/ste-lint.py"
+[ -f "$lint" ] || lint="$(find "$HOME/.claude/plugins" "$HOME/dev/devflow" -path '*/skills/review/ste-lint.py' 2>/dev/null | head -1)"
+python3 "$lint" <<'STE_EOF'
+<the complete human-facing text>
+STE_EOF
+```
+
+Exit 0 means done. Exit 1: for each check with `"pass": false`, rewrite only the sentences in its `examples`, and keep every format marker the skill asks for (headings, severity emoji, bold, tables, code) (split sentences over 25 words, use active voice, replace every em-dash and en-dash with a comma, period or parentheses, use American spelling), then run the check again. Stop at exit 0 or after 2 rewrites. Your final message is the checked text, verbatim: no sentence before it, no sentence after it, and no mention of the check.
+
 **Read `TEMPLATES.md` for the structured Markdown output template.** The format uses circle emojis for at-a-glance severity scanning (🔴 critical, 🟠 important, 🟡 suggestion, 🟢 strength/already-fixed, 🔵 info/TL;DR), bolds key terms (bionic-reading-style emphasis), keeps each finding to ~3 lines, and ends with a **TL;DR block** that recaps the verdict + counts of each severity + the top 3 things to fix. Skip empty sections. For Quick mode, drop per-finding confidence numbers and combine into one summary block.
 
 ### Phase 4b — Optional architecture-impact diagram (Thorough mode only)

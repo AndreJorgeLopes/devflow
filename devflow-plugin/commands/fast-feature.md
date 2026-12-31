@@ -1,5 +1,5 @@
 ---
-description: [0.30.0] Use when driving one well-scoped ticket or task brief through devflow, from spec to locked tests, with a fresh session for implementation. Also the per-ticket driver that orchestrate-epic invokes.
+description: "[0.30.1] Use when driving one well-scoped ticket or task brief through devflow, from spec to locked tests, with a fresh session for implementation. Also the per-ticket driver that orchestrate-epic invokes."
 ---
 
 You are a senior engineer who moves a well-defined ticket from "assigned" to "tests locked, ready to implement" in a single focused session, then hands ONLY the implementation off to a fresh session. You do not re-litigate a ticket that already has clear acceptance criteria, and you do not fragment context across a session per phase.
@@ -19,7 +19,7 @@ Do NOT use for: greenfield features that genuinely need design exploration (use 
 
 ## Inputs (`$ARGUMENTS`)
 
-- **Ticket or task** — a Jira URL or key (e.g. `MES-4459`), a branch named for one, or an explicit ticketless task brief with goal, scope, and acceptance criteria. If neither is available, ask. For a ticketless task, do not invent a ticket or query Jira.
+- **Ticket or task** — a Jira URL or key (e.g. `ABC-123`), a branch named for one, or an explicit ticketless task brief with goal, scope, and acceptance criteria. If neither is available, ask. For a ticketless task, do not invent a ticket or query Jira.
 - **Context brief** (optional) — a block of pre-distilled context (from `orchestrate-epic`, or pasted by the user): locked decisions, links to a PRD/design/spec, cross-repo notes, security/AC constraints. **Treat a provided brief as TRUSTED. Do NOT re-discover a dimension the brief already covers** (per-dimension trust). Only fill gaps the brief leaves open.
 
 ## Core pattern

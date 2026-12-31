@@ -12,6 +12,9 @@ error() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- Pre-flight checks -------------------------------------------------------
 command -v git >/dev/null 2>&1 || error "git is required. Install it first."
+if ! command -v ruby >/dev/null 2>&1; then
+  warn "Ruby is required to regenerate or sync plugin commands. Install it with brew install ruby, apt install ruby, or pacman -S ruby."
+fi
 
 # --- Clone or update ----------------------------------------------------------
 if [[ -d "${INSTALL_DIR}/.git" ]]; then

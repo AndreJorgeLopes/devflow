@@ -1,7 +1,7 @@
 PREFIX ?= $(HOME)/.local
 BINDIR := $(PREFIX)/bin
 LIBDIR := $(PREFIX)/share/devflow
-VERSION := 0.30.0
+VERSION := 0.30.1
 TARBALL := devflow-$(VERSION).tar.gz
 
 .PHONY: install uninstall link test test-unit brew-local release help plugin-dev plugin-unlink plugin-install check-version check-formula version-bump flows flows-check skills-sync skills-check skills-guard determinism mirror
@@ -56,8 +56,8 @@ test: skills-check flows-check ## Run smoke tests
 	fi
 	@echo "=== done ==="
 
-test-unit: ## Run unit tests (bats)
-	@bats tests/unit/
+test-unit: ## Run unit tests and command frontmatter regressions
+	@bats tests/unit/ tests/integration/command-frontmatter.bats
 
 skills-sync: ## Regenerate plugin skill/command copies + flows from repo-root skills/ (the source of truth)
 	@bash scripts/build-skills.sh
@@ -70,10 +70,10 @@ skills-check: ## Fail if generated plugin skills/commands drift from repo-root s
 skills-guard: ## Detect skill edits made in the WRONG (generated) tree and fold them into the source
 	@bash scripts/skills-guard.sh
 
-determinism: ## Run the promptfoo determinism gate on the WORKING-TREE skills (needs API keys + Langfuse; not in CI). One: make determinism SKILL=<name>. Claude-spawning gate defaults to sonnet.
+determinism: ## Run the promptfoo determinism gate on the WORKING-TREE skills (needs API keys + Langfuse; not in CI). One: make determinism SKILL=<name>. Claude-spawning gate defaults to sonnet. Pinned: loads only eval/snapshots/claude-md/current.md (SKILL_EVAL_CLAUDE_MD overrides).
 	@command -v npx >/dev/null 2>&1 || { echo "determinism: npx (Node) is required"; exit 1; }
 	@[ -f "$(HOME)/.config/zsh/secrets" ] && . "$(HOME)/.config/zsh/secrets" 2>/dev/null || true; \
-	export PROMPTFOO_DISABLE_DB=true; \
+	export PROMPTFOO_DISABLE_DB=true SKILL_EVAL_PINNED=1; \
 	fail=0; ran=0; \
 	for cfg in skills/*/determinism.promptfooconfig.yaml; do \
 		[ -f "$$cfg" ] || continue; \

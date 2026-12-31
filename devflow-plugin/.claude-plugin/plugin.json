@@ -1,7 +1,7 @@
 {
   "name": "devflow",
   "description": "Devflow AI development workflow skills — memory, worktrees, code review, process discipline, observability",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "author": {
     "name": "Andre Jorge Lopes"
   },
@@ -41,6 +41,8 @@
     "./skills/readable-doc",
     "./skills/readable-doc-spike",
     "./skills/orchestrate-epic",
-    "./skills/fast-feature"
+    "./skills/fast-feature",
+    "./skills/writing-for-agents",
+    "./skills/orwell-writing"
   ]
 }
