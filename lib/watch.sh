@@ -224,10 +224,10 @@ _detect_install_mode() {
   local devflow_path
   devflow_path="$(command -v devflow 2>/dev/null || echo "")"
 
-  # PATH-independent fallback. cron and launchd fire with a minimal PATH that usually
-  # lacks ~/.local/bin, so `command -v devflow` is empty and mode wrongly resolves to
-  # "none" - and _auto_reinstall_check then silently no-ops (the exact reason the launchd
-  # agent could not auto-update). Resolve the installed launcher directly instead.
+  # PATH-independent fallback. A scheduled run can have a minimal PATH that lacks
+  # ~/.local/bin, so `command -v devflow` is empty and mode wrongly resolves to "none" -
+  # and _auto_reinstall_check then silently no-ops (the exact reason the launchd agent
+  # could not auto-update). Resolve the installed launcher directly instead.
   # Inspect the BINDIR launcher (not the repo source): a copy install has a real file
   # there, a `make link` install has a symlink there - that distinction IS the mode.
   if [[ -z "$devflow_path" ]]; then
@@ -555,7 +555,7 @@ _watch_run() {
 
 # Absolute, stable path to the installed devflow launcher for a scheduled entry.
 # `command -v devflow` can return a RELATIVE path (e.g. ./bin/devflow when PATH has a
-# relative entry), and a launchd/cron job needs an ABSOLUTE target that survives
+# relative entry), and a scheduled job needs an ABSOLUTE target that survives
 # auto-reinstall. Prefer the copy-install BINDIR launcher derived from DEVFLOW_ROOT
 # (<prefix>/share/devflow -> <prefix>/bin/devflow); otherwise absolutize command -v.
 _devflow_launcher() {
@@ -570,97 +570,119 @@ _devflow_launcher() {
   esac
 }
 
-# ── native scheduler backend: macOS launchd ──────────────────────────────────
-# A per-project LaunchAgent, not cron: macOS user-cron is unreliable (does not fire
-# after sleep). StartCalendarInterval (not StartInterval) is used deliberately -
-# StartInterval silently misses a tick across a sleep window (kqueue limitation),
-# StartCalendarInterval coalesces and fires on wake.
+# ── native scheduler backend: anycron ────────────────────────────────────────
+# devflow delegates native scheduling (launchd, systemd, cron) to anycron instead of
+# maintaining a second platform-specific scheduler. A per-project hash keeps each
+# project's job separate, since anycron jobs live in one user-level registry.
 
-# Deterministic per-project label (mirrors cron's per-project marker).
-_watch_launchd_label() {
-  local h
-  h="$(printf '%s' "$1" | { shasum 2>/dev/null || sha1sum 2>/dev/null; } | cut -c1-8)"
-  echo "dev.devflow.watch.${h}"
+_watch_project_hash() {
+  printf '%s' "$1" | { shasum 2>/dev/null || sha1sum 2>/dev/null; } | cut -c1-8
 }
 
-_watch_launchd_plist() { echo "${HOME}/Library/LaunchAgents/$(_watch_launchd_label "$1").plist"; }
+# Deterministic anycron job name (anycron allows [a-zA-Z0-9_-]+ only).
+_watch_anycron_job_name() {
+  echo "devflow-watch-$(_watch_project_hash "$1")"
+}
 
-# _watch_install_launchd <project_dir> <devflow_bin> — write + (re)load the LaunchAgent.
-_watch_install_launchd() {
-  local project_dir="$1" devflow_bin="$2"
-  local label plist uid cal m bindir
-  label="$(_watch_launchd_label "$project_dir")"
-  plist="$(_watch_launchd_plist "$project_dir")"
-  bindir="$(dirname "$devflow_bin")"   # so the agent's minimal PATH still finds devflow
-  mkdir -p "${HOME}/Library/LaunchAgents" "${HOME}/.devflow"
+# Legacy LaunchAgent label and plist path from pre-anycron devflow installs.
+# Kept only so setup and remove can clean up an old native scheduler entry.
+_watch_legacy_launchd_label() {
+  echo "dev.devflow.watch.$(_watch_project_hash "$1")"
+}
 
-  cal=""
-  for m in 0 5 10 15 20 25 30 35 40 45 50 55; do
-    cal="${cal}    <dict><key>Minute</key><integer>${m}</integer></dict>"$'\n'
-  done
+_watch_legacy_launchd_plist() {
+  echo "${HOME}/Library/LaunchAgents/$(_watch_legacy_launchd_label "$1").plist"
+}
 
-  cat > "$plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${label}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>${devflow_bin}</string>
-    <string>watch</string>
-    <string>--headless</string>
-    <string>--project</string>
-    <string>${project_dir}</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <array>
-${cal}  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>${bindir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>WorkingDirectory</key><string>${project_dir}</string>
-  <key>StandardOutPath</key><string>${HOME}/.devflow/watch.log</string>
-  <key>StandardErrorPath</key><string>${HOME}/.devflow/watch.log</string>
-</dict>
-</plist>
-PLIST
+# _watch_install_schedule <project_dir> <devflow_bin>
+# Installs the 5-minute watcher job through anycron from the project directory, so
+# anycron stores that directory as the job working directory and captures the PATH.
+_watch_install_schedule() {
+  local project_dir="$1" devflow_bin="$2" job sched_cmd bindir out
+  if ! has_cmd anycron; then
+    err "anycron is required for devflow watch setup: https://github.com/AndreJorgeLopes/anycron"
+    return 1
+  fi
+  job="$(_watch_anycron_job_name "$project_dir")"
+  sched_cmd="$(printf '%q' "$devflow_bin") watch --headless --project $(printf '%q' "$project_dir")"
+  bindir="$(dirname "$devflow_bin")"
 
-  if command -v launchctl >/dev/null 2>&1; then
-    uid="$(id -u)"
-    launchctl bootout "gui/${uid}/${label}" 2>/dev/null || true   # idempotent unload
-    if launchctl bootstrap "gui/${uid}" "$plist" 2>/dev/null; then
-      ok "LaunchAgent installed (every 5 min): ${label}"
-    elif { launchctl unload "$plist" 2>/dev/null; launchctl load -w "$plist" 2>/dev/null; }; then
-      ok "LaunchAgent installed (legacy load): ${label}"
-    else
-      warn "Wrote ${plist} but launchctl load failed. Load manually: launchctl load -w ${plist}"
-    fi
+  if out="$( (cd "$project_dir" && PATH="${bindir}:${PATH}" anycron add "$job" --every 5m --command "$sched_cmd") 2>&1 )"; then
+    ok "anycron job installed (every 5 min): ${job}"
   else
-    warn "launchctl not found; wrote ${plist} (loads at next login)"
+    warn "anycron add failed for ${job}: ${out}"
+    return 1
   fi
 }
 
-# _watch_remove_launchd <project_dir> — unload + delete the LaunchAgent.
-_watch_remove_launchd() {
+# _watch_remove_schedule <project_dir>
+# Removes the anycron job and cleans up legacy devflow scheduler entries.
+_watch_remove_schedule() {
+  local project_dir="$1" job out
+  job="$(_watch_anycron_job_name "$project_dir")"
+  if has_cmd anycron; then
+    if anycron status "$job" >/dev/null 2>&1; then
+      if out="$(anycron remove "$job" 2>&1)"; then
+        ok "anycron job removed: ${job}"
+      else
+        warn "anycron remove failed for ${job}: ${out}"
+      fi
+    else
+      skip "No anycron job found for this project"
+    fi
+  else
+    warn "anycron not found; skipped removing the scheduled job (${job})"
+  fi
+  _watch_remove_legacy_schedule "$project_dir"
+  return 0
+}
+
+# _watch_remove_legacy_launchd <project_dir>
+# Returns 0 when a legacy plist was removed, 1 when none existed.
+_watch_remove_legacy_launchd() {
   local project_dir="$1" label plist uid
-  label="$(_watch_launchd_label "$project_dir")"
-  plist="$(_watch_launchd_plist "$project_dir")"
+  label="$(_watch_legacy_launchd_label "$project_dir")"
+  plist="$(_watch_legacy_launchd_plist "$project_dir")"
+  [[ -f "$plist" ]] || return 1
   if command -v launchctl >/dev/null 2>&1; then
     uid="$(id -u)"
     launchctl bootout "gui/${uid}/${label}" 2>/dev/null \
       || launchctl unload "$plist" 2>/dev/null || true
   fi
-  if [[ -f "$plist" ]]; then
-    rm -f "$plist"; ok "LaunchAgent removed: ${label}"
-  else
-    skip "No LaunchAgent found for this project"
-  fi
+  rm -f "$plist"
+  return 0
 }
 
-# _watch_setup [project_dir] — install native schedule (launchd/cron) + post-merge hook
+# _watch_remove_legacy_cron <project_dir>
+# Returns 0 when a legacy crontab entry was removed, 1 when none existed.
+_watch_remove_legacy_cron() {
+  local project_dir="$1" current filtered
+  command -v crontab >/dev/null 2>&1 || return 1
+  current="$(crontab -l 2>/dev/null || true)"
+  [[ -n "$current" ]] || return 1
+  [[ "$current" == *"devflow-watch:${project_dir}"* ]] || return 1
+  filtered="$(printf '%s\n' "$current" \
+    | grep -vF -e "devflow-watch:${project_dir}" -e "watch --headless --project ${project_dir}" || true)"
+  if [[ -n "$filtered" ]]; then
+    printf '%s\n' "$filtered" | crontab - || return 1
+  else
+    printf '' | crontab - || return 1
+  fi
+  return 0
+}
+
+_watch_remove_legacy_schedule() {
+  local project_dir="$1"
+  if _watch_remove_legacy_launchd "$project_dir"; then
+    ok "Legacy LaunchAgent removed: $(_watch_legacy_launchd_label "$project_dir")"
+  fi
+  if _watch_remove_legacy_cron "$project_dir"; then
+    ok "Legacy cron entry removed"
+  fi
+  return 0
+}
+
+# _watch_setup [project_dir] — install anycron schedule + post-merge hook
 _watch_setup() {
   local project_dir="${1:-$(pwd)}"
   project_dir="$(cd "$project_dir" && pwd)"  # resolve to absolute
@@ -668,10 +690,15 @@ _watch_setup() {
   local devflow_bin
   devflow_bin="$(_devflow_launcher)"   # absolute + stable (never a relative ./bin/devflow)
 
+  if ! has_cmd anycron; then
+    err "anycron is required for devflow watch setup: https://github.com/AndreJorgeLopes/anycron"
+    return 1
+  fi
+
   section "Sensitive File Watchdog Setup"
   echo ""
   info "This will:"
-  echo "  - Add a scheduled job every 5 min (launchd on macOS, cron on Linux) to fetch origin and check for stale files"
+  echo "  - Add a scheduled job every 5 min (anycron) to fetch origin and check for stale files"
   echo "  - Install a git post-merge hook for immediate checks when you pull"
   echo "  - Only affects this project ($project_dir)"
   echo "  - To remove: devflow watch remove"
@@ -683,24 +710,12 @@ _watch_setup() {
     return 0
   fi
 
-  # 1. Install the recurring schedule using the native scheduler for this OS.
-  case "$(uname -s)" in
-    Darwin)
-      # launchd LaunchAgent - reliable across sleep, unlike macOS user-cron.
-      _watch_install_launchd "$project_dir" "$devflow_bin"
-      ;;
-    *)
-      # cron (Linux + any other POSIX)
-      local cron_entry="*/5 * * * * cd ${project_dir} && ${devflow_bin} watch --headless --project ${project_dir} 2>&1 >> \${HOME}/.devflow/watch.log"
-      local cron_marker="# devflow-watch:${project_dir}"
-      if crontab -l 2>/dev/null | grep -qF "devflow-watch:${project_dir}"; then
-        skip "Cron entry already exists"
-      else
-        (crontab -l 2>/dev/null || true; echo "${cron_marker}"; echo "${cron_entry}") | crontab -
-        ok "Cron job installed (every 5 minutes)"
-      fi
-      ;;
-  esac
+  # 1. Install the recurring schedule through anycron.
+  if ! _watch_install_schedule "$project_dir" "$devflow_bin"; then
+    err "Watchdog setup failed: the scheduled job was not installed."
+    return 1
+  fi
+  _watch_remove_legacy_schedule "$project_dir"
 
   # 2. Install post-merge hook
   local hook_file="${project_dir}/.git/hooks/post-merge"
@@ -779,31 +794,15 @@ CONF
   log "Watchdog setup complete."
 }
 
-# _watch_remove [project_dir] — remove cron job + post-merge hook
+# _watch_remove [project_dir] — remove scheduled job + post-merge hook
 _watch_remove() {
   local project_dir="${1:-$(pwd)}"
   project_dir="$(cd "$project_dir" && pwd)"
 
   section "Removing Sensitive File Watchdog"
 
-  # 1. Remove the native schedule (matches whatever _watch_setup installed for this OS).
-  case "$(uname -s)" in
-    Darwin)
-      _watch_remove_launchd "$project_dir"
-      ;;
-    *)
-      if crontab -l 2>/dev/null | grep -qF "devflow-watch:${project_dir}"; then
-        # Remove both marker and command lines in a single pass
-        crontab -l 2>/dev/null \
-          | grep -vF "devflow-watch:${project_dir}" \
-          | grep -vF "${project_dir}" \
-          | crontab -
-        ok "Cron entry removed"
-      else
-        skip "No cron entry found for this project"
-      fi
-      ;;
-  esac
+  # 1. Remove the schedule through anycron and clean up legacy native entries.
+  _watch_remove_schedule "$project_dir"
 
   # 2. Remove post-merge hook section
   local hook_file="${project_dir}/.git/hooks/post-merge"

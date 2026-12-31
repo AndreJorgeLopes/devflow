@@ -321,53 +321,138 @@ EOF
   assert_output --partial "Would SKIP make link"
 }
 
-# ── macOS launchd scheduler backend ────────────────────────────
+# ── anycron scheduler integration ──────────────────────────────
 
-@test "launchd label is stable per project and distinct across projects" {
+@test "anycron job name is stable per project, distinct across projects, and valid for anycron" {
   local a b c
-  a="$(_watch_launchd_label /tmp/projA)"
-  b="$(_watch_launchd_label /tmp/projA)"
-  c="$(_watch_launchd_label /tmp/projB)"
-  [ "$a" = "$b" ] || fail "label not stable for same project ($a != $b)"
-  [ "$a" != "$c" ] || fail "labels not distinct across projects"
-  case "$a" in dev.devflow.watch.*) : ;; *) fail "unexpected label prefix: $a" ;; esac
+  a="$(_watch_anycron_job_name /tmp/projA)"
+  b="$(_watch_anycron_job_name /tmp/projA)"
+  c="$(_watch_anycron_job_name /tmp/projB)"
+  [ "$a" = "$b" ] || fail "job name not stable for same project ($a != $b)"
+  [ "$a" != "$c" ] || fail "job names not distinct across projects"
+  [[ "$a" =~ ^devflow-watch-[0-9a-f]{8}$ ]] || fail "unexpected anycron job name: $a"
 }
 
-@test "launchd install writes a LaunchAgent plist with a 5-min StartCalendarInterval" {
-  export HOME="${BATS_TEST_TMPDIR}/lahome"; mkdir -p "$HOME"
-  printf '#!/bin/bash\nexit 0\n' > "${MOCK_DIR}/launchctl"; chmod +x "${MOCK_DIR}/launchctl"
-  run _watch_install_launchd "/tmp/myproj" "/Users/x/.local/bin/devflow"
+@test "legacy LaunchAgent label keeps the old dev.devflow.watch prefix for cleanup" {
+  local label
+  label="$(_watch_legacy_launchd_label /tmp/projA)"
+  [[ "$label" =~ ^dev\.devflow\.watch\.[0-9a-f]{8}$ ]] || fail "unexpected legacy label: $label"
+}
+
+@test "install_schedule calls anycron add with a 5-minute project watcher command" {
+  local proj="${BATS_TEST_TMPDIR}/anycron-proj"
+  mkdir -p "$proj"
+  mock_cmd_with_args anycron 0 "added test"
+  local dfbin="${BATS_TEST_TMPDIR}/bin/devflow"
+  mkdir -p "$(dirname "$dfbin")"; printf '#!/bin/bash\n' > "$dfbin"; chmod +x "$dfbin"
+
+  run _watch_install_schedule "$proj" "$dfbin"
   assert_success
-  assert_output --partial "LaunchAgent installed"
-  local plist; plist="$(_watch_launchd_plist /tmp/myproj)"
-  [ -f "$plist" ] || fail "plist not written at $plist"
-  run cat "$plist"
-  assert_output --partial "<key>Label</key><string>dev.devflow.watch."
-  assert_output --partial "<string>/Users/x/.local/bin/devflow</string>"
-  assert_output --partial "<string>--headless</string>"
-  assert_output --partial "<string>/tmp/myproj</string>"
-  assert_output --partial "<key>StartCalendarInterval</key>"
-  assert_output --partial "<key>RunAtLoad</key><true/>"
-  # exactly 12 Minute entries = every 5 minutes; and NOT StartInterval (the sleep-miss bug)
-  run bash -c "grep -c '<key>Minute</key>' '$plist'"
-  assert_output "12"
-  run bash -c "grep -c 'StartInterval</key>' '$plist' || true"
-  assert_output "0"
+  assert_output --partial "anycron job installed"
+  local job; job="$(_watch_anycron_job_name "$proj")"
+  assert_mock_called_with anycron "add ${job} --every 5m --command"
+  assert_mock_called_with anycron "${dfbin} watch --headless --project ${proj}"
 }
 
-@test "launchd remove unloads and deletes the plist" {
-  export HOME="${BATS_TEST_TMPDIR}/lahome2"; mkdir -p "$HOME"
-  printf '#!/bin/bash\nexit 0\n' > "${MOCK_DIR}/launchctl"; chmod +x "${MOCK_DIR}/launchctl"
-  _watch_install_launchd "/tmp/proj2" "/bin/devflow"
-  local plist; plist="$(_watch_launchd_plist /tmp/proj2)"
-  [ -f "$plist" ] || fail "precondition: plist not written"
-  run _watch_remove_launchd "/tmp/proj2"
+@test "install_schedule fails when anycron add fails" {
+  local proj="${BATS_TEST_TMPDIR}/anycron-fail"
+  mkdir -p "$proj"
+  mock_cmd_with_args anycron 1 "backend error"
+  local dfbin="${BATS_TEST_TMPDIR}/bin/devflow"
+  mkdir -p "$(dirname "$dfbin")"; printf '#!/bin/bash\n' > "$dfbin"; chmod +x "$dfbin"
+
+  run _watch_install_schedule "$proj" "$dfbin"
+  assert_failure
+  assert_output --partial "anycron add failed"
+}
+
+@test "install_schedule fails when anycron is not installed" {
+  local empty="${BATS_TEST_TMPDIR}/emptybin"; mkdir -p "$empty"
+  PATH="$empty" run _watch_install_schedule "/tmp/proj" "/bin/devflow"
+  assert_failure
+  assert_output --partial "anycron is required"
+}
+
+@test "remove_schedule calls anycron remove for the project job" {
+  mock_cmd_with_args anycron 0 "removed test"
+  local proj="/tmp/remove-proj"
+  local job; job="$(_watch_anycron_job_name "$proj")"
+  run _watch_remove_schedule "$proj"
   assert_success
-  assert_output --partial "LaunchAgent removed"
-  [ ! -f "$plist" ] || fail "plist not removed"
+  assert_output --partial "anycron job removed"
+  assert_mock_called_with anycron "status ${job}"
+  assert_mock_called_with anycron "remove ${job}"
 }
 
-# ── _detect_install_mode under a minimal PATH (launchd/cron) ────
+@test "remove_schedule skips anycron remove when the job does not exist" {
+  cat > "${MOCK_DIR}/anycron" <<EOF
+#!/usr/bin/env bash
+echo "\$@" >> "${BATS_TEST_TMPDIR}/anycron.args"
+if [[ "\$1" == "status" ]]; then exit 1; fi
+exit 0
+EOF
+  chmod +x "${MOCK_DIR}/anycron"
+  export HOME="${BATS_TEST_TMPDIR}/remove-home"; mkdir -p "$HOME"
+
+  run _watch_remove_schedule "/tmp/missing-proj"
+  assert_success
+  assert_output --partial "No anycron job found"
+  run grep -q '^remove ' "${BATS_TEST_TMPDIR}/anycron.args"
+  assert_failure
+}
+
+@test "remove_schedule removes a legacy LaunchAgent plist" {
+  export HOME="${BATS_TEST_TMPDIR}/legacy-home"; mkdir -p "$HOME/Library/LaunchAgents"
+  printf '#!/usr/bin/env bash\necho "$@" >> "${BATS_TEST_TMPDIR}/launchctl.args"\nexit 0\n' > "${MOCK_DIR}/launchctl"
+  chmod +x "${MOCK_DIR}/launchctl"
+  local plist; plist="$(_watch_legacy_launchd_plist /tmp/legacy-proj)"
+  echo '<plist/>' > "$plist"
+
+  run _watch_remove_legacy_schedule "/tmp/legacy-proj"
+  assert_success
+  assert_output --partial "Legacy LaunchAgent removed"
+  [ ! -f "$plist" ] || fail "legacy plist not removed"
+  run grep -F "bootout" "${BATS_TEST_TMPDIR}/launchctl.args"
+  assert_success
+}
+
+@test "remove_legacy_cron removes the marker and command lines only for the project" {
+  export HOME="${BATS_TEST_TMPDIR}/legacy-home2"; mkdir -p "$HOME"
+  local proj="/tmp/legacy-cron-proj"
+  printf '0 1 * * * /bin/true\n0 2 * * * cd %s && /bin/other-job\n# devflow-watch:%s\n*/5 * * * * cd %s && /bin/devflow watch --headless --project %s\n' "$proj" "$proj" "$proj" "$proj" > "${BATS_TEST_TMPDIR}/crontab.txt"
+  cat > "${MOCK_DIR}/crontab" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "-l" ]]; then cat "${BATS_TEST_TMPDIR}/crontab.txt"; exit 0; fi
+tmp="\$(mktemp "${BATS_TEST_TMPDIR}/crontab.next.XXXXXX")"
+cat > "\$tmp"
+mv "\$tmp" "${BATS_TEST_TMPDIR}/crontab.txt"
+EOF
+  chmod +x "${MOCK_DIR}/crontab"
+
+  run _watch_remove_legacy_cron "$proj"
+  assert_success
+  run cat "${BATS_TEST_TMPDIR}/crontab.txt"
+  assert_output --partial "0 1 * * * /bin/true"
+  assert_output --partial "0 2 * * * cd ${proj} && /bin/other-job"
+  refute_output --partial "devflow-watch:${proj}"
+  refute_output --partial "watch --headless --project ${proj}"
+}
+
+@test "watch_setup installs the schedule through anycron" {
+  local proj="${BATS_TEST_TMPDIR}/setup-proj"
+  mkdir -p "$proj"
+  export HOME="${BATS_TEST_TMPDIR}/setup-home"; mkdir -p "$HOME"
+  mock_cmd_with_args anycron 0 "added test"
+
+  run bash -c "source '${DEVFLOW_ROOT}/lib/utils.sh'; source '${DEVFLOW_ROOT}/lib/watch.sh'; printf 'y\n' | _watch_setup '${proj}'"
+  assert_success
+  assert_output --partial "anycron job installed"
+  assert [ -f "$proj/.devflow/.dev-setup" ]
+  local job; job="$(_watch_anycron_job_name "$proj")"
+  assert_mock_called_with anycron "add ${job} --every 5m"
+}
+
+# ── _detect_install_mode under a minimal PATH ──────────────────
 
 @test "detect_install_mode resolves WITHOUT PATH: copy install (regular file at BINDIR)" {
   export HOME="${BATS_TEST_TMPDIR}/dh-copy"; mkdir -p "$HOME/.local/bin"
@@ -393,16 +478,6 @@ EOF
   DEVFLOW_ROOT="$pfx/share/devflow" PATH="/usr/bin:/bin" run _detect_install_mode
   assert_success
   assert_output "install"
-}
-
-@test "launchd plist injects PATH so the agent's minimal env can find devflow" {
-  export HOME="${BATS_TEST_TMPDIR}/lah-path"; mkdir -p "$HOME"
-  printf '#!/bin/bash\nexit 0\n' > "${MOCK_DIR}/launchctl"; chmod +x "${MOCK_DIR}/launchctl"
-  _watch_install_launchd "/tmp/pp" "/Users/x/.local/bin/devflow"
-  local plist; plist="$(_watch_launchd_plist /tmp/pp)"
-  run cat "$plist"
-  assert_output --partial "<key>EnvironmentVariables</key>"
-  assert_output --partial "<key>PATH</key><string>/Users/x/.local/bin:"
 }
 
 # ── _devflow_launcher: absolute + stable scheduler target ──────
