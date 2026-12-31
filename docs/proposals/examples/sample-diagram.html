@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Message delivery: request flow (sample)</title>
+<style>
+  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #1f2428; color: #e6e9ec; }
+  header { padding: 14px 20px; font-size: 18px; font-weight: 600; }
+  .wrap { overflow: auto; padding: 0 20px 20px; }
+  svg { background: #ffffff; border-radius: 10px; max-width: 100%; height: auto; }
+  .label { font-size: 15px; fill: #1e1e1e; }
+  .edge { fill: none; stroke: #868e96; stroke-width: 2; }
+  .edge-label { font-size: 12px; fill: #adb5bd; }
+  .edge.hot { stroke: #1971c2; stroke-width: 3; }
+  .node { cursor: pointer; }
+  .node.hot rect { stroke-width: 4; }
+  .node:focus rect { outline: none; stroke-width: 4; }
+  #caption { margin: 12px 20px; min-height: 22px; font-size: 14px; color: #ffd8a8; }
+  .legend { padding: 0 20px 20px; }
+  .chip { display: inline-block; margin-right: 8px; padding: 3px 10px; border: 2px solid; border-radius: 12px; color: #1e1e1e; font-size: 12px; }
+</style></head>
+<body>
+<header>Message delivery: request flow (sample)</header>
+<div class="wrap">
+<svg viewBox="0 0 1170 304" width="1170" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#868e96"/></marker></defs>
+  <text x="40" y="44" font-size="20" font-weight="600" fill="#1e1e1e">Message delivery: request flow (sample)</text>
+  <path class="edge" data-from="client" data-to="gw" d="M230,128.0 C285.0,128.0 285.0,180.0 340,180.0" marker-end="url(#arrow)"/><text class="edge-label" x="285.0" y="148.0" text-anchor="middle">HTTPS</text><path class="edge" data-from="gw" data-to="cache" d="M530,180.0 C585.0,180.0 585.0,232.0 640,232.0" marker-end="url(#arrow)"/><text class="edge-label" x="585.0" y="200.0" text-anchor="middle">session check</text><path class="edge" data-from="gw" data-to="msg" d="M530,180.0 C585.0,180.0 585.0,128.0 640,128.0" marker-end="url(#arrow)"/><text class="edge-label" x="585.0" y="148.0" text-anchor="middle">POST /messages</text><path class="edge" data-from="msg" data-to="db" d="M830,128.0 C885.0,128.0 885.0,128.0 940,128.0" marker-end="url(#arrow)"/><text class="edge-label" x="885.0" y="122.0" text-anchor="middle">insert</text><path class="edge" data-from="msg" data-to="twilio" d="M830,128.0 C885.0,128.0 885.0,232.0 940,232.0" marker-end="url(#arrow)"/><text class="edge-label" x="885.0" y="174.0" text-anchor="middle">send</text><path class="edge" data-from="twilio" data-to="notif" d="M1035.0,264.0 C1035.0,324.0 135.0,324.0 135.0,264.0" marker-end="url(#arrow)"/><text class="edge-label" x="585.0" y="318.0" text-anchor="middle">delivery webhook</text><path class="edge" data-from="notif" data-to="client" d="M135.0,264.0 C135.0,324.0 135.0,220.0 135.0,160.0" marker-end="url(#arrow)"/><text class="edge-label" x="135.0" y="318.0" text-anchor="middle">status push</text>
+  <g class="node" data-id="client" data-caption="Browser app, polls the conversation API" tabindex="0"><rect x="40" y="96.0" width="190" height="64" rx="10" fill="#a5d8ff" stroke="#1971c2" stroke-width="2"/><text class="label" x="135.0" y="133.0" text-anchor="middle">Web client</text></g><g class="node" data-id="gw" data-caption="Auth, rate limit, routes by path" tabindex="0"><rect x="340" y="148.0" width="190" height="64" rx="10" fill="#d0bfff" stroke="#6741d9" stroke-width="2"/><text class="label" x="435.0" y="185.0" text-anchor="middle">API gateway</text></g><g class="node" data-id="msg" data-caption="Validates and persists outbound messages" tabindex="0"><rect x="640" y="96.0" width="190" height="64" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/><text class="label" x="735.0" y="133.0" text-anchor="middle">Messaging service</text></g><g class="node" data-id="notif" data-caption="Pushes status changes to clients" tabindex="0"><rect x="40" y="200.0" width="190" height="64" rx="10" fill="#b2f2bb" stroke="#2f9e44" stroke-width="2"/><text class="label" x="135.0" y="237.0" text-anchor="middle">Notification service</text></g><g class="node" data-id="cache" data-caption="Redis, 15 min TTL for session lookups" tabindex="0"><rect x="640" y="200.0" width="190" height="64" rx="10" fill="#fcc2d7" stroke="#c2255c" stroke-width="2"/><text class="label" x="735.0" y="237.0" text-anchor="middle">Session cache</text></g><g class="node" data-id="db" data-caption="MySQL, one row per message" tabindex="0"><rect x="940" y="96.0" width="190" height="64" rx="10" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/><text class="label" x="1035.0" y="133.0" text-anchor="middle">Messages DB</text></g><g class="node" data-id="twilio" data-caption="Carrier gateway (external)" tabindex="0"><rect x="940" y="200.0" width="190" height="64" rx="10" fill="#e9ecef" stroke="#343a40" stroke-width="2"/><text class="label" x="1035.0" y="237.0" text-anchor="middle">SMS provider</text></g>
+</svg>
+</div>
+<div id="caption">Click a node to see its technical term and highlight its links.</div>
+<div class="legend"><span class="chip" style="background:#a5d8ff;border-color:#1971c2">client</span><span class="chip" style="background:#d0bfff;border-color:#6741d9">api</span><span class="chip" style="background:#b2f2bb;border-color:#2f9e44">service</span><span class="chip" style="background:#ffd8a8;border-color:#e8590c">datastore</span><span class="chip" style="background:#fcc2d7;border-color:#c2255c">cache</span><span class="chip" style="background:#e9ecef;border-color:#343a40">external</span></div>
+<script>
+  const caption = document.getElementById('caption');
+  function clearHot() {
+    document.querySelectorAll('.hot').forEach(el => el.classList.remove('hot'));
+  }
+  function select(node) {
+    clearHot();
+    node.classList.add('hot');
+    const id = node.dataset.id;
+    document.querySelectorAll('.edge').forEach(edge => {
+      if (edge.dataset.from === id || edge.dataset.to === id) edge.classList.add('hot');
+    });
+    caption.textContent = node.querySelector('.label').textContent + ': ' + (node.dataset.caption || 'no caption');
+  }
+  document.querySelectorAll('.node').forEach(node => {
+    node.addEventListener('click', () => select(node));
+    node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') select(node); });
+  });
+</script>
+</body></html>

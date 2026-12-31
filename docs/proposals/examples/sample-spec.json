@@ -1,0 +1,21 @@
+{
+  "title": "Message delivery: request flow (sample)",
+  "nodes": [
+    {"id": "client", "label": "Web client", "kind": "client", "caption": "Browser app, polls the conversation API"},
+    {"id": "gw", "label": "API gateway", "kind": "api", "caption": "Auth, rate limit, routes by path"},
+    {"id": "msg", "label": "Messaging service", "kind": "service", "caption": "Validates and persists outbound messages"},
+    {"id": "notif", "label": "Notification service", "kind": "service", "caption": "Pushes status changes to clients"},
+    {"id": "cache", "label": "Session cache", "kind": "cache", "caption": "Redis, 15 min TTL for session lookups"},
+    {"id": "db", "label": "Messages DB", "kind": "datastore", "caption": "MySQL, one row per message"},
+    {"id": "twilio", "label": "SMS provider", "kind": "external", "caption": "Carrier gateway (external)"}
+  ],
+  "edges": [
+    {"from": "client", "to": "gw", "label": "HTTPS"},
+    {"from": "gw", "to": "cache", "label": "session check"},
+    {"from": "gw", "to": "msg", "label": "POST /messages"},
+    {"from": "msg", "to": "db", "label": "insert"},
+    {"from": "msg", "to": "twilio", "label": "send"},
+    {"from": "twilio", "to": "notif", "label": "delivery webhook"},
+    {"from": "notif", "to": "client", "label": "status push"}
+  ]
+}

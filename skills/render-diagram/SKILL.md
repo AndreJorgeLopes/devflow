@@ -30,6 +30,32 @@ Before doing this skill's work, resolve dependencies from the sibling `requireme
 - the PNG shown **inline in this session** via the Read tool (the primary deliverable)
 - when persisting to a doc: a markdown embed `![alt](./<name>.png "Title")`
 
+## Surface: choose the output path first
+
+Read `DEVFLOW_RENDER_SURFACE` before anything else:
+
+- `app` — the session shows images inline (a desktop or cloud app). Use the **PNG path** below (Steps 2–4).
+- anything else, or unset — a **terminal** session. Use the **HTML path**. Do NOT skip the diagram: produce the HTML file and give its path.
+
+### HTML path (terminal)
+
+Do not read the Excalidraw references and do not run the export. Write a small JSON spec, then run the stdlib generator:
+
+```json
+{"title": "…", "nodes": [{"id": "api", "label": "API gateway", "kind": "api", "caption": "technical term and detail"}],
+ "edges": [{"from": "client", "to": "api", "label": "HTTPS"}]}
+```
+
+- `kind` is one of `client`, `api`, `service`, `datastore`, `cache`, `external` (anything else renders neutral).
+- Each node needs `id` and `label`. `caption` shows when the reader clicks the node.
+- Keep 4–12 nodes, as for the PNG path.
+
+```
+python3 "$SKILL_DIR/html-diagram.py" <path>/<name>.json <path>/<name>.html
+```
+
+It prints `HTML <abspath>` as its final line. Capture that path. The file is one self-contained page (inline SVG, click-to-highlight, no network). In the answer, give the `file://` link and the path, after the diagram's one-line summary.
+
 ## How rendering works (no browser / no MCP)
 Export runs a pure-node pipeline — `.excalidraw → excalidraw-to-svg → @resvg/resvg-js → PNG` — invoked through the devflow CLI:
 
