@@ -1,10 +1,10 @@
 class Devflow < Formula
   desc "AI dev environment orchestrator — integrates Hindsight, Agent Deck, Worktrunk, Code Review, and Langfuse"
   homepage "https://github.com/AndreJorgeLopes/devflow"
-  url "https://github.com/AndreJorgeLopes/devflow/releases/download/v0.30.1/devflow-0.30.1.tar.gz"
-  version "0.30.1"
+  url "https://github.com/AndreJorgeLopes/devflow/releases/download/v0.31.0/devflow-0.31.0.tar.gz"
+  version "0.31.0"
   license "MIT"
-  sha256 "6627cb228725f0b3da862c902e72673cd6156e3e70885a9d1f80f08e5ded571f"
+  sha256 "2a21986aff6fa5040c793e3130fb6bdbe2838a89045b0ceac52b72b0655be5a6"
 
   depends_on "git"
   depends_on "jq"

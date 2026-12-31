@@ -1,5 +1,5 @@
 ---
-description: "[0.30.1] Spec a new feature — recall architecture knowledge, create a spec document, build an implementation plan, and break into tasks."
+description: "[0.31.0] Spec a new feature — recall architecture knowledge, create a spec document, build an implementation plan, and break into tasks."
 ---
 
 > **Eval mode (`$DEVFLOW_EVAL`).** If the env var `DEVFLOW_EVAL` is set you are running under the determinism gate against a throwaway fixture. Produce the spec document content to stdout exactly as normal, but write NO file, render NO diagram, and invoke NO other skill (no `/devflow:render-diagram`, no `/devflow:phase-handoff`). Stop after printing the spec.

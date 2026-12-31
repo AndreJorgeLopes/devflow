@@ -1,5 +1,5 @@
 ---
-description: "[0.30.1] Use when asked to verify, stress-test, or prove a design assumption, requirement, or generated configuration before merge. Probes live APIs and browser state, checks rendered CI jobs, and records evidence and blockers in a plan's verification ledger."
+description: "[0.31.0] Use when asked to verify, stress-test, or prove a design assumption, requirement, or generated configuration before merge. Probes live APIs and browser state, checks rendered CI jobs, and records evidence and blockers in a plan's verification ledger."
 ---
 
 # Verify First

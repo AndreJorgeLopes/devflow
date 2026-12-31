@@ -1,3 +1,26 @@
+## v0.31.0 — 2026-12-31
+
+### Features
+- feat(eval): run a skill from an external directory
+- feat(verify-first): check the effective configuration and run evals on any harness
+- feat(write-spike): answer the foundational questions first
+- feat(eval): add skill routing eval and CLAUDE.md rule probes
+- feat(skills): use Simplified Technical English in doc skills
+- feat(skills): vendor writing-for-agents and orwell-writing
+- feat(eval): pinned determinism runs, baseline compare and failure log
+- feat(eval): add STE register checker and promptfoo assert
+- feat(render-diagram): HTML fallback for terminal sessions
+
+### Fixes
+- fix(review): post GitLab draft notes with a JSON body
+- fix(fast-feature): keep handoff state on disk so OpenCode can resume phases
+- fix(render-diagram): pin @excalidraw/utils to the last UMD release
+
+### Other Changes
+- chore: merge main and use a neutral ticket key in fast-feature
+
+---
+
 ## v0.30.1 — 2026-12-30
 
 ### Fixes
