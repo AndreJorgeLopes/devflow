@@ -8,37 +8,34 @@ You are the devflow wrapper for the upstream executing-plans workflow. The wrapp
 1. **Forced finish-feature handoff.** Upstream `executing-plans` natively chains to `superpowers:finishing-a-development-branch` after the last task. Devflow has its own `/devflow:finish-feature` flow that runs verification, creates a PR/MR via devflow's VCS-coherent logic, and retains learnings to Hindsight. This wrapper intercepts the terminal handoff so the devflow finish flow runs instead.
 2. **Single canonical entry point.** All devflow callers (`lock-tests.md` Phase 2, `phase-handoff.md`'s impl-phase invocation, the resume prompt in a spawned implementation session) invoke `/devflow:executing-plans` instead of `/executing-plans` or `superpowers:executing-plans`. If the upstream skill is renamed/moved/replaced, only this wrapper updates.
 
-## Step 0 — Re-establish the feature worktree (do this before Phase 0)
+## Step 0 — Re-establish the feature worktree (do this before anything else)
 
-This phase is normally reached via `devflow:phase-handoff`, which forks a FRESH throwaway worktree that is NOT on the feature branch (`spawn_task` always forks off the default branch; there is no way to pin it). The implementation phase WRITES production code and commits it, so landing on the wrong branch is especially damaging. Move to the real feature worktree before delegating upstream, using the `devflow handoff context` block in the message that invoked this skill.
+If the `devflow handoff context` block is absent, continue in the current worktree. Otherwise parse `Feature worktree` and `Feature branch`, and verify the existing worktree before any delegated tool or Git command. Do not prune, recreate, or replace it: uncommitted and ignored files cannot be recovered from Git.
 
-1. Parse from that block: `Feature worktree`, `Feature branch`, `Main repo (shared .git)`. If no such block is present (skill invoked manually, not via a handoff), skip Step 0 — you are already in the right place.
+```bash
+feature_wt="<absolute Feature worktree>"
+feature_branch="<Feature branch>"
+[ -d "$feature_wt" ] && [ "$(git -C "$feature_wt" rev-parse --show-toplevel 2>/dev/null)" = "$feature_wt" ] && \
+  [ "$(git -C "$feature_wt" branch --show-current 2>/dev/null)" = "$feature_branch" ] || {
+    echo "WORKTREE VERIFICATION FAILED: expected '$feature_branch' at $feature_wt"; exit 1;
+  }
+```
 
-2. Ensure the feature worktree exists on the feature branch, then make it your working directory:
-   ```bash
-   feature_wt="<Feature worktree>"
-   feature_branch="<Feature branch>"
-   main_repo="<Main repo>"
+First read the runtime's session location, resolve it to a physical absolute path, and compare it with the verified feature root and branch. If its location cannot be verified, STOP. With `runtime_root` and `feature_wt` set to those verified physical paths:
 
-   git -C "$main_repo" worktree prune   # clear stale registrations (a worktree dir deleted with rm -rf)
-   # Validity check, not mere existence: recreate unless we can cd in AND are already on the feature branch.
-   # (`[ -d ]` alone would skip recovery for a stale non-worktree dir or a detached/wrong-branch checkout.)
-   if ! ( cd "$feature_wt" 2>/dev/null && [ "$(git branch --show-current 2>/dev/null)" = "$feature_branch" ] ); then
-     git -C "$main_repo" worktree add "$feature_wt" "$feature_branch" 2>/dev/null || {
-       # path occupied, or branch already checked out elsewhere — reuse that existing checkout.
-       # Strip the leading `worktree ` token (not awk $2) so worktree paths containing spaces survive.
-       existing="$(git -C "$main_repo" worktree list --porcelain | awk -v b="refs/heads/$feature_branch" '
-         /^worktree /{ $1=""; sub(/^ /,""); w=$0 } /^branch /{ if ($2==b) print w }')"
-       [ -n "$existing" ] && feature_wt="$existing"
-     }
-   fi
-   cd "$feature_wt"
+```bash
+# BEGIN SESSION LOCATION CHECK
+if [ "$runtime_root" = "$feature_wt" ]; then
+  echo SESSION_ALREADY_AT_TARGET
+else
+  echo SESSION_MOVE_REQUIRED
+fi
+# END SESSION LOCATION CHECK
+```
 
-   on="$(git branch --show-current)"
-   [ "$on" = "$feature_branch" ] || { echo "WORKTREE RECOVERY FAILED: in '$on', expected '$feature_branch' at $feature_wt"; exit 1; }
-   ```
+If the session is already at the verified target, **skip** both `opencode.session_move` and `EnterWorktree`.
 
-3. The upstream skill (Phase 1) and every commit it makes run in `$feature_wt`. Pass the handoff context through to it. The Read/Edit tools need an ABSOLUTE path: open each artefact as `$feature_wt/<relative-path-from-the-block>` (fallback if the worktree could not be recreated: `git -C "$main_repo" show "$feature_branch:<rel-path>"`). Never write into the throwaway spawn worktree — it is an orphan the user prunes separately.
+Otherwise, for OpenCode use `opencode.session_move` and wait for its next safe boundary. For a Claude pinned or existing-worktree session, if the centralized worktree is unverified or prohibited as an `EnterWorktree` target, STOP and report; do not try the tool. For another Claude session, use `EnterWorktree` only when its target is verified to be permitted, and honor any approval request. If no permitted session-move mechanism is available, STOP and ask the user to start a session in the feature worktree. A shell-only `cd` is not proof that the session moved. After a move, verify the runtime working directory and branch in a separate tool call before delegation. If either differs, STOP. Use absolute paths and explicit `git -C "$feature_wt"` for Git operations. Stop if any required local input is missing.
 
 ## Phase 0 — Locate the upstream skill
 
@@ -62,6 +59,14 @@ This phase is normally reached via `devflow:phase-handoff`, which forks a FRESH 
 
 ## Phase 1 — Delegate to upstream
 
+Before delegating, inspect the index for pre-existing staged user changes:
+
+```bash
+git diff --cached --quiet
+```
+
+If this returns nonzero, STOP and show the staged paths. Ask the user for an explicit decision about those files; do not unstage, stash, commit, or alter them yourself without their approval. Do not delegate while unowned staged changes remain. Before every later commit, inspect the index again, stage only explicitly owned paths, and stop for a decision if unrelated changes are staged. Never let an unqualified `git commit` include unowned staged files.
+
 Hand off to the located skill. Pass through `$ARGUMENTS` verbatim. Let the upstream skill drive its red-green-refactor loop, per-task review checkpoints, and TodoWrite tracking.
 
 ## Phase 2 — Force finish-feature handoff
@@ -76,6 +81,8 @@ Do **NOT** invoke `superpowers:finishing-a-development-branch` even if the upstr
 - defers worktree cleanup to the terminal (not the agent)
 
 Invoke `/devflow:finish-feature` directly. Pass any `BLOCKED` / `NEEDS_CONTEXT` status from the upstream skill into the finish-feature flow so the user is aware of incomplete work before PR creation.
+
+Carry the index and file-ownership gate from Phase 1 into finish-feature. Do not follow its `git add -A` instructions when the worktree contains user files: stage only the explicitly owned paths and stop for an explicit decision before touching any other staged or unstaged changes.
 
 ## Important
 

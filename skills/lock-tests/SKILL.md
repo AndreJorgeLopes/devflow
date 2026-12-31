@@ -9,46 +9,42 @@ You are at the test-locking phase of devflow's new-feature pipeline. Your job is
 
 > **Eval mode (`$DEVFLOW_EVAL`).** If the env var `DEVFLOW_EVAL` is set you are running under the determinism gate against a throwaway fixture, not a real task. Produce the full Test Inventory document to stdout exactly as normal, but perform NO irreversible action: do NOT write any test files to disk, do NOT open the user-approval gate. Stop after printing the Test Inventory.
 
-## Step 0 — Re-establish the feature worktree (do this before Phase 0)
+## Step 0 — Re-establish the feature worktree (do this before anything else)
 
-This phase is normally reached via `devflow:phase-handoff`, which forks a FRESH throwaway worktree that is NOT on the feature branch (`spawn_task` always forks off the default branch; there is no way to pin it). Move to the real feature worktree first, using the `devflow handoff context` block in the message that invoked this skill.
+If the `devflow handoff context` block is absent, continue in the current worktree. Otherwise parse `Feature worktree` and `Feature branch`, and verify the existing worktree before any delegated tool or Git command. Do not prune, recreate, or replace it: uncommitted and ignored files cannot be recovered from Git.
 
-1. Parse from that block: `Feature worktree`, `Feature branch`, `Main repo (shared .git)`. If no such block is present (skill invoked manually, not via a handoff), skip Step 0 — you are already in the right place.
+```bash
+feature_wt="<absolute Feature worktree>"
+feature_branch="<Feature branch>"
+[ -d "$feature_wt" ] && [ "$(git -C "$feature_wt" rev-parse --show-toplevel 2>/dev/null)" = "$feature_wt" ] && \
+  [ "$(git -C "$feature_wt" branch --show-current 2>/dev/null)" = "$feature_branch" ] || {
+    echo "WORKTREE VERIFICATION FAILED: expected '$feature_branch' at $feature_wt"; exit 1;
+  }
+```
 
-2. Ensure the feature worktree exists on the feature branch, then make it your working directory:
-   ```bash
-   feature_wt="<Feature worktree>"
-   feature_branch="<Feature branch>"
-   main_repo="<Main repo>"
+First read the runtime's session location, resolve it to a physical absolute path, and compare it with the verified feature root and branch. If its location cannot be verified, STOP. With `runtime_root` and `feature_wt` set to those verified physical paths:
 
-   git -C "$main_repo" worktree prune   # clear stale registrations (a worktree dir deleted with rm -rf)
-   # Validity check, not mere existence: recreate unless we can cd in AND are already on the feature branch.
-   # (`[ -d ]` alone would skip recovery for a stale non-worktree dir or a detached/wrong-branch checkout.)
-   if ! ( cd "$feature_wt" 2>/dev/null && [ "$(git branch --show-current 2>/dev/null)" = "$feature_branch" ] ); then
-     git -C "$main_repo" worktree add "$feature_wt" "$feature_branch" 2>/dev/null || {
-       # path occupied, or branch already checked out elsewhere — reuse that existing checkout.
-       # Strip the leading `worktree ` token (not awk $2) so worktree paths containing spaces survive.
-       existing="$(git -C "$main_repo" worktree list --porcelain | awk -v b="refs/heads/$feature_branch" '
-         /^worktree /{ $1=""; sub(/^ /,""); w=$0 } /^branch /{ if ($2==b) print w }')"
-       [ -n "$existing" ] && feature_wt="$existing"
-     }
-   fi
-   cd "$feature_wt"
+```bash
+# BEGIN SESSION LOCATION CHECK
+if [ "$runtime_root" = "$feature_wt" ]; then
+  echo SESSION_ALREADY_AT_TARGET
+else
+  echo SESSION_MOVE_REQUIRED
+fi
+# END SESSION LOCATION CHECK
+```
 
-   on="$(git branch --show-current)"
-   [ "$on" = "$feature_branch" ] || { echo "WORKTREE RECOVERY FAILED: in '$on', expected '$feature_branch' at $feature_wt"; exit 1; }
-   ```
+If the session is already at the verified target, **skip** both `opencode.session_move` and `EnterWorktree`.
 
-3. Every later step — Phase 0's artefact reads, writing the test files + Test Inventory, `git` commits, the terminal `phase-handoff` — runs in `$feature_wt`. The Read/Edit tools need an ABSOLUTE path: open each artefact as `$feature_wt/<relative-path-from-the-block>`. If the worktree could not be recreated, read any committed artefact with `git -C "$main_repo" show "$feature_branch:<rel-path>"`. Never write into the throwaway spawn worktree — it is an orphan the user prunes separately.
+Otherwise, for OpenCode use `opencode.session_move` and wait for its next safe boundary. For a Claude pinned or existing-worktree session, if the centralized worktree is unverified or prohibited as an `EnterWorktree` target, STOP and report; do not try the tool. For another Claude session, use `EnterWorktree` only when its target is verified to be permitted, and honor any approval request. If no permitted session-move mechanism is available, STOP and ask the user to start a session in the feature worktree. A shell-only `cd` is not proof that the session moved. After a move, verify the runtime working directory and branch in a separate tool call before delegation. If either differs, STOP. Use absolute paths and explicit `git -C "$feature_wt"` for Git operations. Stop if any required local input is missing.
 
 ## Phase 0 — Read artefacts
 
 1. **Detect ticket + branch:**
    ```bash
    branch="$(git branch --show-current)"
-   # Sanitize branch name into a filesystem-safe slug.
-   # Replaces forward-slashes (from feat/X, fix/X conventions) with hyphens.
-   branch_slug="$(echo "$branch" | tr '/' '-')"
+   branch_slug="branch-$(printf '%s' "$branch" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')" || exit 1
+   legacy_branch_slug="$(printf '%s' "$branch" | tr '/' '-')"
    ```
    Extract ticket ID from `$branch` (regex `[A-Z]+-[0-9]+`); if none, use `none`.
 
@@ -64,8 +60,8 @@ This phase is normally reached via `devflow:phase-handoff`, which forks a FRESH 
    In Claude Desktop there is no controlling terminal — the visible phase signal comes from `mark_chapter` (step 2).
 
 4. **Read the frozen-state file** from the previous phase:
-   `.devflow/state/${branch_slug}/plan.md`
-   Treat its "Source-of-truth artefacts" list as the only authoritative inputs. (phase-handoff commits this file to the branch, so it is present after Step 0. If it is somehow missing, fall back to the `devflow handoff context` block from the invoking message — that block carries the same artefact paths + locked decisions — or `git -C "$main_repo" show "$feature_branch:.devflow/state/${branch_slug}/plan.md"`.)
+   `.devflow/state/${branch_slug}/handoff-plan-to-lock-tests/frozen.md` (or the exact path supplied in the handoff context). For older handoffs, also check `.devflow/state/${legacy_branch_slug}/plan.md`.
+   Treat its "Source-of-truth artefacts" list as the authoritative inputs. The file is local and not committed by phase-handoff. If missing, use the `devflow handoff context` block, or known spec and plan paths from the current fast-feature session. Stop if a required local input is missing.
 
 5. **Locate inputs from the frozen-state file.** The frozen-state file's "Source-of-truth artefacts" section lists the exact paths to:
    - Spec (e.g. `docs/specs/my-feature.md`)
@@ -190,7 +186,7 @@ Use `AskUserQuestion` with:
 
 ## Phase 2 — GREEN (delegated)
 
-After approval, invoke `devflow:phase-handoff --phase lock-tests --next-phase impl`. The handoff skill commits the artefact docs to the branch, gates on a one-click `AskUserQuestion`, then spawns a new Claude Desktop session via `mcp__ccd_session__spawn_task` titled `[<TICKET>] [MR#<N>] Implementation` (visible in the sidebar). The spawned session starts cold in a fresh throwaway worktree; its initial prompt leads with the slash-command invocation `/devflow:executing-plans` (devflow's wrapper around the upstream executing-plans skill — guarantees the post-implementation handoff goes to `/devflow:finish-feature`) and embeds the self-contained `devflow handoff context` block (feature branch/worktree + relative artefact paths + worktree-recovery commands) that the wrapper's Step 0 consumes to re-establish the feature worktree before driving per-task red/green against the tests locked in this phase.
+After approval, invoke `devflow:phase-handoff --phase lock-tests --next-phase impl`. The handoff preserves the local worktree and passes its paths to `/devflow:executing-plans`. Exception: when called by fast-feature, return to its Step 6 without invoking phase-handoff; fast-feature performs the single handoff. This exception never skips approval.
 
 ## Phase 3 — REFACTOR (delegated)
 
