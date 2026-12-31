@@ -1,0 +1,16 @@
+# CLAUDE.md scenario probes: one load-bearing rule per case, judged by haiku.
+# Run: SKILL_EVAL_CLAUDE_MD=<snapshot> bash eval/lib/baseline.sh <label> 3 eval/claude-md-probes/promptfooconfig.yaml
+description: claude-md scenario probes
+
+prompts:
+  - '{{prompt}}'
+
+providers:
+  - id: 'exec: bash run-probe.sh'
+    label: claude-md-probes@snapshot
+
+defaultTest:
+  options:
+    provider: 'exec: bash ../lib/judge.sh'
+
+tests: file://cases.yaml

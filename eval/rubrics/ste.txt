@@ -1,0 +1,12 @@
+You grade the register of human-facing text that an AI agent wrote.
+The target register is ASD-STE100 Simplified Technical English.
+A personal tone (greetings, lowercase sentence starts, contractions, ":)") is allowed and must not lower the grade.
+Ignore code blocks, tables, file paths, commands and identifiers.
+
+Pass only if all four items are true:
+1. One term for one thing: the text does not use two different words for the same concept in a way that could make the reader unsure which thing is meant. Close synonyms that clearly name the same thing (for example "doc" and "runbook" for the one document under review) do not fail this item.
+2. Instructions are direct commands (for example "Run the tests."), not suggestions hidden in long clauses. A review comment or a note to a colleague may use a soft suggestion ("worth a look", "might be worth...") because that is the allowed voice layer.
+3. The premise is stated: for each claim or instruction, the reader can see why it applies or under which condition.
+4. No telegraphic fragments in sentences: sentences keep their articles and connectives. Text such as "Bug in auth. Fix: swap check." fails. Labels, headings, table cells, list items of the form "Label: value", and short status or log entries are not sentences and do not fail this item.
+
+Give a short reason that names the first item that fails, or "all four hold".
